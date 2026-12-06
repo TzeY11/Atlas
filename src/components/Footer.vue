@@ -49,7 +49,7 @@ const formattedServerVersion = computed(() => serverVersion.value?.version ?? ''
           :content="`v${buildVersion}\n${buildGitHash}`"
         >
           <a
-            href="https://github.com/MagnetOscar/Atlas" target="_blank" rel="noopener noreferrer"
+            href="https://github.com/TzeY11/Atlas" target="_blank" rel="noopener noreferrer"
             class="transition-opacity hover:opacity-80"
           >
             <span class="font-medium text-foreground">Atlas</span>

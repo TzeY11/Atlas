@@ -1,10 +1,10 @@
 {
   "name": "Atlas",
   "short": "Atlas",
-  "description": "Atlas — Komari theme with independent reset schedules and native-currency node billing",
-  "version": "0.0.9",
-  "author": "MagnetOscar",
-  "url": "https://github.com/MagnetOscar/Atlas",
+  "description": "Atlas (Bilingual EN/ZH Fork) — Komari theme with English/Chinese i18n, independent reset schedules, and native-currency node billing",
+  "version": "0.0.9-i18n.1",
+  "author": "TzeY11 (fork of MagnetOscar)",
+  "url": "https://github.com/TzeY11/Atlas",
   "preview": "preview.png",
   "configuration": {
     "type": "managed",
