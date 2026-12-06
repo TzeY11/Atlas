@@ -3,6 +3,7 @@ import type { AutoReturnRoute, ReturnRouteDisplay, ReturnRouteDocument } from '@
 import type { ProbeProtocol } from '@/utils/routeProbeEvidence'
 import type { TcpQualityReport } from '@/utils/tcpQuality'
 import { CDN_ID, cdnTraceFromSnapshot } from '@/utils/cdnRouteEvidence'
+import { tl } from '@/utils/i18n'
 import { RETURN_CARRIERS } from '@/utils/returnRouteClassification'
 import { parseReturnRouteConfig, resolveReturnRoutes } from '@/utils/returnRoutes'
 import { evidenceKeys } from '@/utils/routeProbeEvidence'
@@ -132,15 +133,15 @@ export function protocolRouteDisplay(uuid: string, base: ReturnRouteDisplay, pat
   const displays = items.map(([protocol, trace]) => ({ protocol, trace, display: resolveReturnRoutes({ version: 1, nodes: { [uuid]: { manual: {}, auto: { [base.carrier]: trace } } } }, uuid, true, ttlHours, now).find(r => r.carrier === base.carrier)! }))
   if (!displays.length)
     return base
-  const detail = displays.map(r => `${r.protocol.toUpperCase()}: ${r.display.label} (${r.display.status}) · ${r.trace.collectedAt}`).join('；')
+  const detail = displays.map(r => `${r.protocol.toUpperCase()}: ${r.display.label} (${r.display.status}) · ${r.trace.collectedAt}`).join(tl('；', '; '))
   if (displays.length === 1)
-    return { ...displays[0]!.display, protocolState: 'single', detail: `${detail}；非商业线路认证` }
+    return { ...displays[0]!.display, protocolState: 'single', detail: `${detail}${tl('；非商业线路认证', '; not a commercial route certification')}` }
   if (displays.every(r => r.display.status === 'expired'))
-    return { ...base, label: '已过期', status: 'expired', protocolState: 'partial', detail }
+    return { ...base, label: tl('已过期', 'Expired'), status: 'expired', protocolState: 'partial', detail }
   if (displays.some(r => r.display.status === 'expired' || r.display.status === 'failed' || r.display.status === 'not-detected'))
-    return { ...base, label: 'TCP/UDP 待复核', status: 'unknown', protocolState: 'partial', detail }
+    return { ...base, label: tl('TCP/UDP 待复核', 'TCP/UDP needs review'), status: 'unknown', protocolState: 'partial', detail }
   if (pathSignature(displays[0]!.trace) !== pathSignature(displays[1]!.trace))
-    return { ...base, label: 'TCP/UDP 路径不同', status: 'unknown', protocolState: 'different', detail: `${detail}；协议路径分歧，未合并` }
+    return { ...base, label: tl('TCP/UDP 路径不同', 'TCP/UDP paths differ'), status: 'unknown', protocolState: 'different', detail: `${detail}${tl('；协议路径分歧，未合并', '; protocol paths diverged and were not merged')}` }
   const cautious = displays.find(r => r.display.status === 'unknown')?.display ?? displays[0]!.display
-  return { ...cautious, protocolState: 'same', detail: `${detail}；TCP/UDP 路径一致，但不代表商业线路认证` }
+  return { ...cautious, protocolState: 'same', detail: `${detail}${tl('；TCP/UDP 路径一致，但不代表商业线路认证', '; TCP/UDP paths match, not a commercial route certification')}` }
 }

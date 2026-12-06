@@ -5,6 +5,7 @@ import { computed, onScopeDispose, ref, shallowRef, toValue, watch } from 'vue'
 import { PING_RECORD_MAX_COUNT } from '@/constants/load'
 import { abortPingRecords, loadPingRecordsWithTasks } from '@/services/history.service'
 import { abortPingMetricStats, abortQueryMetrics, loadPingMetricStats, loadPublicPingTasks, queryMetrics } from '@/services/metrics.service'
+import { tl } from '@/utils/i18n'
 import { isPingMetric, normalizeMetricSeriesList, orderPingTasksByBackend, PING_LATENCY_METRIC, PING_LOSS_METRIC, pingTaskId, pingTaskName } from '@/utils/metricSeries'
 
 export interface NodePingHistoryPoint {
@@ -446,7 +447,7 @@ async function loadSharedPingRecords(entry: SharedPingRecordsEntry, hours: numbe
     catch (err) {
       if (!isCurrent())
         return
-      entry.error.value = err instanceof Error ? err.message : '获取 Ping 历史失败'
+      entry.error.value = err instanceof Error ? err.message : tl('获取 Ping 历史失败', 'Failed to fetch ping history')
       throw err
     }
     finally {
@@ -856,7 +857,7 @@ export function useNodePingStats(
       }
       catch (err) {
         if (!cancelled && shouldShowLoading)
-          error.value = err instanceof Error ? err.message : '获取 Ping 历史失败'
+          error.value = err instanceof Error ? err.message : tl('获取 Ping 历史失败', 'Failed to fetch ping history')
       }
       finally {
         if (!cancelled)

@@ -10,6 +10,7 @@ import VisitorInfo from '@/components/VisitorInfo.vue'
 import { useAdminNavigation } from '@/composables/useAdminNavigation'
 import { useVisitorAudit } from '@/composables/useVisitorAudit'
 import { useAppStore } from '@/stores/app'
+import { isEnglish, tl, toggleLocale } from '@/utils/i18n'
 
 const router = useRouter()
 const appStore = useAppStore()
@@ -41,10 +42,14 @@ const siteFavicon = ref('/favicon.ico')
 const actionButtons = computed(() => {
   const themeTitleMap = {
     auto: appStore.managedThemeMode === 'beijing'
-      ? appStore.isBeijingDaytime ? '自动主题：北京时间日间' : '自动主题：北京时间夜间'
-      : appStore.managedThemeMode === 'light' ? '自动主题：后台浅色' : '自动主题：后台深色',
-    light: '浅色主题',
-    dark: '深色主题',
+      ? appStore.isBeijingDaytime
+        ? tl('自动主题：北京时间日间', 'Auto Theme: Beijing Daytime')
+        : tl('自动主题：北京时间夜间', 'Auto Theme: Beijing Nighttime')
+      : appStore.managedThemeMode === 'light'
+        ? tl('自动主题：后台浅色', 'Auto Theme: Light')
+        : tl('自动主题：后台深色', 'Auto Theme: Dark'),
+    light: tl('浅色主题', 'Light Theme'),
+    dark: tl('深色主题', 'Dark Theme'),
   } as const
 
   const themeIconMap = {
@@ -53,15 +58,15 @@ const actionButtons = computed(() => {
     dark: 'icon-park-outline:moon',
   } as const
 
-  const buttons: Array<{ title: string, icon: string, action: string, pressed?: boolean }> = []
+  const buttons: Array<{ title: string, icon: string, action: string, pressed?: boolean, label?: string }> = []
 
   if (appStore.privateFeaturesAllowed && appStore.publicSettings?.theme === 'Atlas') {
-    buttons.push({ title: 'Atlas 管理', icon: 'tabler:package', action: 'atlasManagement', pressed: managementOpen.value })
+    buttons.push({ title: tl('Atlas 管理', 'Atlas Settings'), icon: 'tabler:package', action: 'atlasManagement', pressed: managementOpen.value })
   }
 
   if (router.currentRoute.value.name === 'home' && appStore.homeToolsEnabled) {
     buttons.push({
-      title: appStore.homeAdvancedToolsVisible ? '收起首页工具' : '显示首页工具',
+      title: appStore.homeAdvancedToolsVisible ? tl('收起首页工具', 'Hide Home Tools') : tl('显示首页工具', 'Show Home Tools'),
       icon: 'tabler:tools',
       action: 'toggleHomeTools',
       pressed: appStore.homeAdvancedToolsVisible,
@@ -69,14 +74,21 @@ const actionButtons = computed(() => {
   }
 
   buttons.push({
-    title: `${themeTitleMap[appStore.themeMode]}（点击切换）`,
+    title: isEnglish.value ? '切换到中文 (Switch to Chinese)' : 'Switch to English (切换到英文)',
+    icon: 'tabler:language',
+    action: 'toggleLanguage',
+    label: isEnglish.value ? 'EN' : '中',
+  })
+
+  buttons.push({
+    title: `${themeTitleMap[appStore.themeMode]}${tl('（点击切换）', ' (Click to switch)')}`,
     icon: themeIconMap[appStore.themeMode],
     action: 'toggleTheme',
   })
 
   if (!appStore.loading && (appStore.privateFeaturesAllowed || !appStore.hideAdminEntryWhenLoggedOut)) {
     buttons.push({
-      title: '后台管理',
+      title: tl('后台管理', 'Admin Panel'),
       icon: 'icon-park-outline:setting',
       action: 'jumpToSetting',
     })
@@ -90,6 +102,9 @@ function handleButtonClick(action: string) {
       void appStore.requireLoginPermission('advancedTools', { force: true }).then((allowed) => {
         managementOpen.value = allowed
       })
+      break
+    case 'toggleLanguage':
+      toggleLocale()
       break
     case 'toggleTheme':
       appStore.updateThemeMode()
@@ -145,14 +160,15 @@ watch(sitename, (name) => {
             <TooltipTrigger as-child>
               <Button
                 variant="ghost"
-                size="icon-sm"
+                :size="button.label ? 'sm' : 'icon-sm'"
                 :aria-label="button.title"
                 :disabled="button.action === 'jumpToSetting' && navigating"
                 :aria-pressed="button.pressed"
-                :class="button.pressed && 'bg-background/70 text-selection'"
+                :class="[button.pressed && 'bg-background/70 text-selection', button.label && 'h-8 px-2 gap-1 text-xs font-medium']"
                 @click="handleButtonClick(button.action)"
               >
                 <Icon :icon="button.icon" :width="18" :height="18" />
+                <span v-if="button.label">{{ button.label }}</span>
               </Button>
             </TooltipTrigger>
             <TooltipContent>{{ button.title }}</TooltipContent>

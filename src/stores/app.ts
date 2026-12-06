@@ -8,6 +8,7 @@ import { computed, ref, watch } from 'vue'
 import { getAuthSession, requirePermission, setAuthSessionFromLogin, verifyLogin } from '@/services/auth.service'
 
 import { carrierOrder as normalizeCarrierOrder } from '@/utils/displayPreferences'
+import { currentLocale, setLocale, toggleLocale } from '@/utils/i18n'
 import { parseReturnRouteConfig } from '@/utils/returnRoutes'
 import { parseTrafficCycleConfig } from '@/utils/trafficCycle'
 import { parseTransitCarrierPingRules } from '@/utils/transitCarrierPing'
@@ -90,7 +91,6 @@ type GeneralCardPreset = 'official' | 'basic' | 'ops' | 'resource' | 'finance' |
 type HomeQuickControlPreset = 'basic' | 'traffic' | 'ops' | 'full' | 'custom'
 type DetailMetricCardPreset = 'finance' | 'status' | 'resource' | 'network' | 'gpu' | 'full' | 'custom'
 type ChartDashboardPreset = 'all' | 'compact' | 'resource' | 'network' | 'gpu' | 'latency' | 'ops' | 'full' | 'custom' | 'advanced'
-type Lang = 'zh-CN' | 'en-US'
 type NodeViewMode = 'card' | 'list'
 type NodeCardSize = 'mini' | 'compact' | 'comfortable' | 'large'
 type RpcTransportMode = 'websocket' | 'http'
@@ -890,7 +890,7 @@ const useAppStore = defineStore('app', () => {
 
   // 使用 VueUse 的 useStorageAsync 实现自动持久化
   const themeMode = useStorageAsync<ThemeMode>('themeMode', 'auto', localStorage)
-  const lang = ref<Lang>('zh-CN')
+  const lang = currentLocale
   const publicSettings = ref<PublicSettings>()
   const nodeSelectedGroup = useStorageAsync<string>('nodeSelectedGroup', 'all', localStorage)
   const favoriteNodeIds = useStorageAsync<string[]>('theme:favorite-nodes:v1', [], localStorage)
@@ -1329,6 +1329,8 @@ const useAppStore = defineStore('app', () => {
     isDark,
     resolvedThemeMode,
     lang,
+    setLang: setLocale,
+    toggleLang: toggleLocale,
     nodeSelectedGroup,
     favoriteNodeIds,
     favoriteNodeIdSet,

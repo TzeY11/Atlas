@@ -14,6 +14,7 @@ import { loadAuditLogs, updateVisitorAuditEnabled } from '@/services/audit.servi
 import { buildSnapshotCsvAsync, downloadText } from '@/services/snapshot.service'
 import { useAppStore } from '@/stores/app'
 import { formatDateTime } from '@/utils/helper'
+import { tl } from '@/utils/i18n'
 import { formatVisitorDetail, getVisitorEventMeta, parseVisitorAuditMessage, summarizeUserAgent } from '@/utils/visitorAudit'
 
 type AuditView = 'all' | 'visitor'
@@ -39,18 +40,50 @@ const logView = ref<AuditView>('all')
 const loading = ref(false)
 const exporting = ref<'json' | 'csv' | null>(null)
 const updatingVisitorAudit = ref(false)
-const error = ref<string | null>(null)
+const errorState = ref<{ kind: 'expired' | 'fetch-failed' | 'custom', message?: string } | null>(null)
+const error = computed<string | null>(() => {
+  if (!errorState.value)
+    return null
+  if (errorState.value.kind === 'expired')
+    return tl('登录状态已过期，请重新登录后查看审计日志。', 'Session expired. Please log in again to view audit logs.')
+  if (errorState.value.kind === 'fetch-failed')
+    return tl('获取审计日志失败', 'Failed to load audit logs')
+  return errorState.value.message ?? null
+})
 let requestId = 0
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / limit.value)))
 const pageStart = computed(() => total.value === 0 ? 0 : (page.value - 1) * limit.value + 1)
 const pageEnd = computed(() => Math.min(total.value, page.value * limit.value))
 const visitorAuditStatus = computed(() => {
-  if (!appStore.visitorAuditSupported)
-    return { icon: 'tabler:info-circle', tone: 'text-muted-foreground', text: '当前核心未提供访客审计接口（Komari 1.6.0 已移除）；不采集访客事件，普通管理日志仍可查看。' }
-  if (!appStore.visitorAuditEnabled)
-    return { icon: 'tabler:shield-off', tone: 'text-warning', text: '核心已支持访客审计，但 visitor_audit_enabled 当前关闭。已有记录仍可查看。' }
-  return { icon: 'tabler:shield-check', tone: 'text-success', text: '访客审计已启用；IP 与 User-Agent 由服务端可信记录，前端只提交受限操作摘要。' }
+  if (!appStore.visitorAuditSupported) {
+    return {
+      icon: 'tabler:info-circle',
+      tone: 'text-muted-foreground',
+      text: tl(
+        '当前核心未提供访客审计接口（Komari 1.6.0 已移除）；不采集访客事件，普通管理日志仍可查看。',
+        'The current core does not expose a visitor audit endpoint (removed in Komari 1.6.0). Visitor events are not collected, but standard admin logs remain viewable.',
+      ),
+    }
+  }
+  if (!appStore.visitorAuditEnabled) {
+    return {
+      icon: 'tabler:shield-off',
+      tone: 'text-warning',
+      text: tl(
+        '核心已支持访客审计，但 visitor_audit_enabled 当前关闭。已有记录仍可查看。',
+        'Visitor audit is supported by the core, but visitor_audit_enabled is currently disabled. Existing records remain viewable.',
+      ),
+    }
+  }
+  return {
+    icon: 'tabler:shield-check',
+    tone: 'text-success',
+    text: tl(
+      '访客审计已启用；IP 与 User-Agent 由服务端可信记录，前端只提交受限操作摘要。',
+      'Visitor audit is active. IP and User-Agent are recorded server-side; the frontend only submits limited action summaries.',
+    ),
+  }
 })
 
 function buildAuditLogRow(log: AuditLogEntry): AuditLogRow {
@@ -73,24 +106,24 @@ function buildAuditLogRow(log: AuditLogEntry): AuditLogRow {
 
 const rows = computed<AuditLogRow[]>(() => logs.value.map(buildAuditLogRow))
 
-const auditCsvColumns: Array<SnapshotCsvColumn<AuditLogRow>> = [
-  { label: '日志 ID', value: row => row.log.id },
-  { label: '时间', value: row => row.log.time },
-  { label: '来源 IP', value: row => row.log.ip || '-' },
-  { label: '用户 UUID', value: row => row.log.uuid || '-' },
-  { label: '会话 ID', value: row => row.sessionId || '-' },
-  { label: '日志类型', value: row => row.log.msg_type || '-' },
-  { label: '访客事件', value: row => row.visitor?.event || '-' },
-  { label: '路径', value: row => row.visitor?.path || '-' },
-  { label: '路由', value: row => row.visitor?.route || '-' },
-  { label: '目标', value: row => row.visitor?.target || '-' },
+const auditCsvColumns = computed<Array<SnapshotCsvColumn<AuditLogRow>>>(() => [
+  { label: tl('日志 ID', 'Log ID'), value: row => row.log.id },
+  { label: tl('时间', 'Time'), value: row => row.log.time },
+  { label: tl('来源 IP', 'Source IP'), value: row => row.log.ip || '-' },
+  { label: tl('用户 UUID', 'User UUID'), value: row => row.log.uuid || '-' },
+  { label: tl('会话 ID', 'Session ID'), value: row => row.sessionId || '-' },
+  { label: tl('日志类型', 'Log Type'), value: row => row.log.msg_type || '-' },
+  { label: tl('访客事件', 'Visitor Event'), value: row => row.visitor?.event || '-' },
+  { label: tl('路径', 'Path'), value: row => row.visitor?.path || '-' },
+  { label: tl('路由', 'Route'), value: row => row.visitor?.route || '-' },
+  { label: tl('目标', 'Target'), value: row => row.visitor?.target || '-' },
   { label: 'User-Agent', value: row => row.visitor?.userAgent || '-' },
-  { label: '客户端摘要', value: row => row.userAgentSummary || '-' },
-  { label: '站点指纹', value: row => row.fingerprintId || '-' },
-  { label: 'WebRTC 指纹', value: row => row.webRtcFingerprintId || '-' },
-  { label: '访客详情', value: row => row.visitor ? JSON.stringify(row.visitor.detail) : '-' },
-  { label: '原始日志', value: row => row.log.message || '-' },
-]
+  { label: tl('客户端摘要', 'Client Summary'), value: row => row.userAgentSummary || '-' },
+  { label: tl('站点指纹', 'Site Fingerprint'), value: row => row.fingerprintId || '-' },
+  { label: tl('WebRTC 指纹', 'WebRTC Fingerprint'), value: row => row.webRtcFingerprintId || '-' },
+  { label: tl('访客详情', 'Visitor Details'), value: row => row.visitor ? JSON.stringify(row.visitor.detail) : '-' },
+  { label: tl('原始日志', 'Raw Message'), value: row => row.log.message || '-' },
+])
 
 function formatLogTime(time: string): string {
   return formatDateTime(time)
@@ -130,11 +163,11 @@ function yieldToBrowser(): Promise<void> {
 async function verifyAuditExportPermission(view: AuditView): Promise<boolean> {
   const granted = await appStore.requireLoginPermission('auditLog', { force: true })
   if (!granted) {
-    window.$message?.warning('登录状态已过期，请重新登录后导出审计日志。')
+    window.$message?.warning(tl('登录状态已过期，请重新登录后导出审计日志。', 'Session expired. Please log in again to export audit logs.'))
     return false
   }
   if (view === 'visitor' && !appStore.visitorAuditSupported) {
-    window.$message?.warning('当前核心未提供访客审计接口，无法按访客事件筛选。')
+    window.$message?.warning(tl('当前核心未提供访客审计接口，无法按访客事件筛选。', 'Visitor audit API is unavailable in the current core; cannot filter by visitor events.'))
     return false
   }
   return true
@@ -223,7 +256,7 @@ async function exportAudit(format: 'json' | 'csv'): Promise<void> {
       downloadText(`komari-audit-${filterName}-${timestamp}.json`, content, 'application/json;charset=utf-8')
     }
     else {
-      const content = await buildSnapshotCsvAsync(auditCsvColumns, exportRows, yieldToBrowser)
+      const content = await buildSnapshotCsvAsync(auditCsvColumns.value, exportRows, yieldToBrowser)
       downloadText(`komari-audit-${filterName}-${timestamp}.csv`, content, 'text/csv;charset=utf-8', { bom: true })
     }
 
@@ -234,10 +267,13 @@ async function exportAudit(format: 'json' | 'csv'): Promise<void> {
       target: exportView,
       detail: { record_count: exportRows.length, filter: filterName },
     })
-    window.$message?.success(`已导出 ${exportRows.length} 条审计日志。`)
+    window.$message?.success(tl(
+      `已导出 ${exportRows.length} 条审计日志。`,
+      `Exported ${exportRows.length} audit log ${exportRows.length === 1 ? 'entry' : 'entries'}.`,
+    ))
   }
   catch (err) {
-    window.$message?.error(err instanceof Error ? err.message : '导出审计日志失败')
+    window.$message?.error(err instanceof Error ? err.message : tl('导出审计日志失败', 'Failed to export audit logs'))
   }
   finally {
     exporting.value = null
@@ -247,7 +283,7 @@ async function exportAudit(format: 'json' | 'csv'): Promise<void> {
 async function fetchLogs(): Promise<void> {
   const granted = await appStore.requireLoginPermission('auditLog', { force: false })
   if (!granted) {
-    error.value = '登录状态已过期，请重新登录后查看审计日志。'
+    errorState.value = { kind: 'expired' }
     logs.value = []
     total.value = 0
     return
@@ -256,13 +292,13 @@ async function fetchLogs(): Promise<void> {
   if (logView.value === 'visitor' && !appStore.visitorAuditSupported) {
     logs.value = []
     total.value = 0
-    error.value = null
+    errorState.value = null
     return
   }
 
   const currentRequestId = ++requestId
   loading.value = true
-  error.value = null
+  errorState.value = null
 
   try {
     const result = await loadAuditLogs({
@@ -280,7 +316,7 @@ async function fetchLogs(): Promise<void> {
   catch (err) {
     if (currentRequestId !== requestId)
       return
-    error.value = err instanceof Error ? err.message : '获取审计日志失败'
+    errorState.value = err instanceof Error ? { kind: 'custom', message: err.message } : { kind: 'fetch-failed' }
     logs.value = []
     total.value = 0
   }
@@ -296,7 +332,7 @@ async function setVisitorAuditEnabled(enabled: boolean): Promise<void> {
 
   const granted = await appStore.requireLoginPermission('auditLog', { force: true })
   if (!granted) {
-    window.$message?.warning('登录状态已过期，请重新登录后修改访客审计设置。')
+    window.$message?.warning(tl('登录状态已过期，请重新登录后修改访客审计设置。', 'Session expired. Please log in again to update visitor audit settings.'))
     return
   }
 
@@ -309,10 +345,12 @@ async function setVisitorAuditEnabled(enabled: boolean): Promise<void> {
         visitor_audit_enabled: enabled,
       }
     }
-    window.$message?.success(enabled ? '访客审计采集已启用。' : '访客审计采集已暂停。')
+    window.$message?.success(enabled
+      ? tl('访客审计采集已启用。', 'Visitor audit collection enabled.')
+      : tl('访客审计采集已暂停。', 'Visitor audit collection paused.'))
   }
   catch (err) {
-    window.$message?.error(err instanceof Error ? err.message : '更新访客审计设置失败')
+    window.$message?.error(err instanceof Error ? err.message : tl('更新访客审计设置失败', 'Failed to update visitor audit settings'))
   }
   finally {
     updatingVisitorAudit.value = false
@@ -365,10 +403,10 @@ onMounted(() => {
       <template #header>
         <div>
           <div class="font-semibold">
-            安全审计日志
+            {{ tl('安全审计日志', 'Security Audit Logs') }}
           </div>
           <div class="text-xs text-muted-foreground">
-            管理员操作与访客访问记录，默认每页 {{ limit }} 条。
+            {{ tl(`管理员操作与访客访问记录，默认每页 ${limit} 条。`, `Admin actions and visitor access records (${limit} per page).`) }}
           </div>
         </div>
       </template>
@@ -377,20 +415,20 @@ onMounted(() => {
           <Tabs v-model="logView">
             <TabsList class="h-8 rounded-md bg-background/60">
               <TabsTrigger value="all" class="h-6.5 rounded-sm px-3 text-xs">
-                全部日志
+                {{ tl('全部日志', 'All Logs') }}
               </TabsTrigger>
               <TabsTrigger value="visitor" class="h-6.5 rounded-sm px-3 text-xs" :disabled="!appStore.visitorAuditSupported">
-                访客安全
+                {{ tl('访客安全', 'Visitor Security') }}
               </TabsTrigger>
             </TabsList>
           </Tabs>
           <div class="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
             <div class="text-sm text-muted-foreground">
               <template v-if="total > 0">
-                {{ pageStart }}-{{ pageEnd }} / {{ total }} 条
+                {{ tl(`${pageStart}-${pageEnd} / ${total} 条`, `${pageStart}-${pageEnd} of ${total}`) }}
               </template>
               <template v-else>
-                暂无记录
+                {{ tl('暂无记录', 'No records') }}
               </template>
             </div>
             <Button size="sm" variant="outline" class="bg-background/60" :disabled="loading || Boolean(exporting) || total === 0" @click="exportAudit('json')">
@@ -403,7 +441,7 @@ onMounted(() => {
             </Button>
             <Button size="sm" variant="outline" class="bg-background/60" :disabled="loading || Boolean(exporting)" @click="refreshLogs">
               <Icon :icon="loading ? 'tabler:loader-2' : 'tabler:refresh'" width="14" height="14" :class="loading && 'animate-spin'" />
-              {{ loading ? '刷新中' : '刷新' }}
+              {{ loading ? tl('刷新中', 'Refreshing...') : tl('刷新', 'Refresh') }}
             </Button>
           </div>
         </div>
@@ -421,7 +459,7 @@ onMounted(() => {
             @click="setVisitorAuditEnabled(!appStore.visitorAuditEnabled)"
           >
             <Icon :icon="updatingVisitorAudit ? 'tabler:loader-2' : appStore.visitorAuditEnabled ? 'tabler:shield-pause' : 'tabler:shield-check'" width="14" height="14" :class="updatingVisitorAudit && 'animate-spin'" />
-            {{ updatingVisitorAudit ? '更新中' : appStore.visitorAuditEnabled ? '暂停采集' : '启用采集' }}
+            {{ updatingVisitorAudit ? tl('更新中', 'Updating...') : appStore.visitorAuditEnabled ? tl('暂停采集', 'Pause Collection') : tl('启用采集', 'Enable Collection') }}
           </Button>
         </div>
       </div>
@@ -430,7 +468,7 @@ onMounted(() => {
     <CardX class="border-none bg-background/50" content-class="overflow-x-auto">
       <template #header>
         <div class="font-semibold">
-          {{ logView === 'visitor' ? '访客安全事件' : '日志列表' }}
+          {{ logView === 'visitor' ? tl('访客安全事件', 'Visitor Security Events') : tl('日志列表', 'Log Entries') }}
         </div>
       </template>
       <Spinner :show="loading">
@@ -441,22 +479,22 @@ onMounted(() => {
           <thead class="text-xs text-muted-foreground">
             <tr class="border-b border-border/60">
               <th class="w-36 px-2 py-2 font-medium">
-                时间
+                {{ tl('时间', 'Time') }}
               </th>
               <th class="w-36 px-2 py-2 font-medium">
-                来源 IP
+                {{ tl('来源 IP', 'Source IP') }}
               </th>
               <th class="w-44 px-2 py-2 font-medium">
-                身份 / 会话
+                {{ tl('身份 / 会话', 'Identity / Session') }}
               </th>
               <th class="w-40 px-2 py-2 font-medium">
-                事件 / 类型
+                {{ tl('事件 / 类型', 'Event / Type') }}
               </th>
               <th class="w-56 px-2 py-2 font-medium">
-                路径 / 目标
+                {{ tl('路径 / 目标', 'Path / Target') }}
               </th>
               <th class="px-2 py-2 font-medium">
-                客户端 / 详情
+                {{ tl('客户端 / 详情', 'Client / Details') }}
               </th>
             </tr>
           </thead>
@@ -471,7 +509,7 @@ onMounted(() => {
               <td class="px-2 py-3 text-xs">
                 <div class="flex items-center gap-1.5">
                   <Icon :icon="row.log.uuid ? 'tabler:user-shield' : 'tabler:user-question'" width="14" height="14" class="shrink-0 text-muted-foreground" />
-                  <span>{{ row.log.uuid ? '已登录用户' : row.visitor ? '匿名访客' : '-' }}</span>
+                  <span>{{ row.log.uuid ? tl('已登录用户', 'Signed-in User') : row.visitor ? tl('匿名访客', 'Anonymous Visitor') : '-' }}</span>
                 </div>
                 <div v-if="row.log.uuid" class="mt-1 truncate font-mono text-[10px] text-muted-foreground" :title="row.log.uuid">
                   {{ shortId(row.log.uuid) }}
@@ -498,10 +536,10 @@ onMounted(() => {
                     {{ row.visitor.path || '-' }}
                   </div>
                   <div v-if="row.visitor.target" class="mt-1 break-all text-muted-foreground">
-                    目标：{{ row.visitor.target }}
+                    {{ tl('目标：', 'Target: ') }}{{ row.visitor.target }}
                   </div>
                   <div v-if="row.visitor.route" class="mt-1 text-[10px] text-muted-foreground">
-                    路由：{{ row.visitor.route }}
+                    {{ tl('路由：', 'Route: ') }}{{ row.visitor.route }}
                   </div>
                 </template>
                 <span v-else class="whitespace-pre-wrap break-words">{{ row.log.message || '-' }}</span>
@@ -522,13 +560,13 @@ onMounted(() => {
                     {{ row.detailText }}
                   </div>
                 </template>
-                <span v-else class="text-muted-foreground">原始内容见路径 / 目标列</span>
+                <span v-else class="text-muted-foreground">{{ tl('原始内容见路径 / 目标列', 'See Path / Target column for raw message') }}</span>
               </td>
             </tr>
           </tbody>
         </table>
         <div v-else class="py-10 text-center text-sm text-muted-foreground">
-          {{ logView === 'visitor' && !appStore.visitorAuditSupported ? '当前核心未提供访客审计接口。' : '暂无审计日志。' }}
+          {{ logView === 'visitor' && !appStore.visitorAuditSupported ? tl('当前核心未提供访客审计接口。', 'Visitor audit API is not available in the current core.') : tl('暂无审计日志。', 'No audit logs found.') }}
         </div>
       </Spinner>
     </CardX>
@@ -536,11 +574,11 @@ onMounted(() => {
     <div class="flex items-center justify-end gap-2">
       <Button size="sm" variant="outline" class="bg-background/50" :disabled="loading || page <= 1" @click="setPage(page - 1)">
         <Icon icon="tabler:chevron-left" width="14" height="14" />
-        上一页
+        {{ tl('上一页', 'Previous') }}
       </Button>
       <span class="text-xs text-muted-foreground tabular-nums">{{ page }} / {{ totalPages }}</span>
       <Button size="sm" variant="outline" class="bg-background/50" :disabled="loading || page >= totalPages" @click="setPage(page + 1)">
-        下一页
+        {{ tl('下一页', 'Next') }}
         <Icon icon="tabler:chevron-right" width="14" height="14" />
       </Button>
     </div>

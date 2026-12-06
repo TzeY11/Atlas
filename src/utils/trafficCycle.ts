@@ -1,4 +1,5 @@
 import type { ResetSchedule } from '@/utils/resetSchedule'
+import { tl } from '@/utils/i18n'
 import { schedulePeriod, validSchedule, validTimeZone } from '@/utils/resetSchedule'
 
 export const TRAFFIC_TIME_ZONE = 'Asia/Shanghai'
@@ -55,7 +56,7 @@ export function parseTrafficCycleConfig(raw: unknown): { document: TrafficCycleC
     return { document, error: null }
   }
   catch {
-    return { document: empty, error: '流量周期配置无效；不会按月初重置或覆盖原配置' }
+    return { document: empty, error: tl('流量周期配置无效；不会按月初重置或覆盖原配置', 'Invalid traffic cycle configuration; will not reset on the 1st or overwrite existing config') }
   }
 }
 export function changeTrafficReset(raw: unknown, uuid: string, resetDay: number | ResetSchedule | null): string {
@@ -64,14 +65,14 @@ export function changeTrafficReset(raw: unknown, uuid: string, resetDay: number 
     ? { ...parsed.document.nodes[uuid], resetDay, timeZone: parsed.document.nodes[uuid]?.timeZone ?? TRAFFIC_TIME_ZONE, hour: parsed.document.nodes[uuid]?.hour ?? 0, minute: parsed.document.nodes[uuid]?.minute ?? 0 }
     : resetDay
   if (parsed.error || !UUID.test(uuid) || (schedule !== null && !validSchedule(schedule)))
-    throw new Error('无效的 UUID、重置日或已有周期配置；未写入')
+    throw new Error(tl('无效的 UUID、重置日或已有周期配置；未写入', 'Invalid UUID, reset day, or existing cycle configuration; nothing written'))
   if (resetDay === null)
     delete parsed.document.nodes[uuid]
   else
     parsed.document.nodes[uuid] = { ...parsed.document.nodes[uuid], ...schedule! }
   const serialized = JSON.stringify(parsed.document)
   if (parseTrafficCycleConfig(serialized).error)
-    throw new Error('流量周期配置超过支持范围；未写入')
+    throw new Error(tl('流量周期配置超过支持范围；未写入', 'Traffic cycle configuration exceeds supported limits; nothing written'))
   return serialized
 }
 /** Numeric legacy calls keep the original Shanghai-midnight meaning. */
@@ -114,7 +115,7 @@ export function trafficQueryRanges(period: TrafficPeriod, asOf: number): Array<{
 
 export function combineTrafficSnapshots(snapshots: TrafficCycleSnapshot[], period: TrafficPeriod, asOf: number): TrafficCycleSnapshot {
   if (!snapshots.length)
-    return trafficSnapshot('insufficient', period, asOf, '缺少可靠的周期分段历史')
+    return trafficSnapshot('insufficient', period, asOf, tl('缺少可靠的周期分段历史', 'Missing reliable cycle segment history'))
   let cursor = period.start
   let up = 0
   let down = 0
@@ -123,10 +124,10 @@ export function combineTrafficSnapshots(snapshots: TrafficCycleSnapshot[], perio
   let observedFrom = Number.POSITIVE_INFINITY
   for (const part of snapshots) {
     if (part.period.start !== cursor || part.asOf !== part.period.end)
-      return trafficSnapshot('insufficient', period, asOf, '周期分段存在缺口或重叠')
+      return trafficSnapshot('insufficient', period, asOf, tl('周期分段存在缺口或重叠', 'Cycle segments have gaps or overlaps'))
     if ((part.status === 'ready' || part.status === 'partial') && part.up !== null && part.down !== null) {
       if (!Number.isSafeInteger(part.up) || !Number.isSafeInteger(part.down) || part.up < 0 || part.down < 0)
-        return trafficSnapshot('insufficient', period, asOf, '周期分段包含无效增量')
+        return trafficSnapshot('insufficient', period, asOf, tl('周期分段包含无效增量', 'Cycle segment contains invalid increments'))
       up += part.up
       down += part.down
       observed++
@@ -136,10 +137,10 @@ export function combineTrafficSnapshots(snapshots: TrafficCycleSnapshot[], perio
     cursor = part.asOf
   }
   if (cursor !== asOf || !Number.isSafeInteger(up + down))
-    return trafficSnapshot('insufficient', period, asOf, '周期分段不完整或超出安全精度')
+    return trafficSnapshot('insufficient', period, asOf, tl('周期分段不完整或超出安全精度', 'Cycle segments are incomplete or exceed safe precision'))
   if (!observed)
     return trafficSnapshot('insufficient', period, asOf, snapshots[0]!.reason)
-  return { status: partial ? 'partial' : 'ready', period, asOf, up, down, observedFrom, reason: partial ? `周期历史不完整；仅显示自 ${new Date(observedFrom).toISOString()} 起已记录的原生增量，缺失时段及剩余额度未知` : '原生增量：重置边缘、闭合历史与近期分钟分段求和' }
+  return { status: partial ? 'partial' : 'ready', period, asOf, up, down, observedFrom, reason: partial ? tl(`周期历史不完整；仅显示自 ${new Date(observedFrom).toISOString()} 起已记录的原生增量，缺失时段及剩余额度未知`, `Cycle history is incomplete; showing only recorded native increments since ${new Date(observedFrom).toISOString()}, missing periods and remaining quota are unknown`) : tl('原生增量：重置边缘、闭合历史与近期分钟分段求和', 'Native increments: summed from reset edge, closed history, and recent minute segments') }
 }
 /**
  * Only native, summable, reset-aware deltas. Counter snapshots prove coverage;
@@ -150,24 +151,24 @@ export function resolveTrafficMetrics(raw: unknown, uuid: string, period: Traffi
   const missing = (reason: string) => trafficSnapshot('insufficient', period, asOf, reason)
   try {
     if (!isNodeUUID(uuid) || !Number.isFinite(asOf) || asOf < period.start || asOf > period.end)
-      return missing('计费区间无效')
+      return missing(tl('计费区间无效', 'Invalid billing period'))
     const data = raw as { series?: unknown[], start?: string, end?: string }
     if (!data || !Array.isArray(data.series) || data.series.length > 16)
-      return missing('流量历史协议不兼容')
+      return missing(tl('流量历史协议不兼容', 'Incompatible traffic history protocol'))
     const points = new Map<string, Point[]>()
     let interval = 1000
     for (const metric of data.series) {
       const row = metric as { metric_key: string, entity_id: string, points: Array<{ time: string, value: unknown, count?: number }> | null, count?: number, downsampled?: boolean, downsample_algorithm?: string, interval_seconds?: number }
       const empty = row.points === null && row.count === 0
       if (row.entity_id !== uuid || !TRAFFIC_METRICS.includes(row.metric_key as typeof TRAFFIC_METRICS[number]) || points.has(row.metric_key) || (!Array.isArray(row.points) && !empty) || (row.points?.length ?? 0) > 200000)
-        return missing('历史节点身份或指标不一致')
+        return missing(tl('历史节点身份或指标不一致', 'History node identity or metric mismatch'))
       const step = row.downsampled ? Number(row.interval_seconds) * 1000 : 1000
       if (!Number.isFinite(step) || step <= 0 || step > HOUR || HOUR % step !== 0)
-        return missing('历史聚合精度不足以按重置边界计费')
+        return missing(tl('历史聚合精度不足以按重置边界计费', 'History rollup granularity is insufficient for reset-boundary billing'))
       if (row.downsampled && period.start % step !== 0)
-        return missing('历史聚合跨越重置分钟；需要覆盖该边界的更细原生增量')
+        return missing(tl('历史聚合跨越重置分钟；需要覆盖该边界的更细原生增量', 'History rollup crosses reset minute; finer native increments are required for this boundary'))
       if (row.downsampled && row.downsample_algorithm !== (row.metric_key.startsWith('traffic.') ? 'sum' : 'last'))
-        return missing('流量历史没有使用可求和的原生增量')
+        return missing(tl('流量历史没有使用可求和的原生增量', 'Traffic history does not use summable native increments'))
       interval = Math.max(interval, step)
       const seen = new Set<number>()
       const normalized: Point[] = []
@@ -175,26 +176,26 @@ export function resolveTrafficMetrics(raw: unknown, uuid: string, period: Traffi
         const time = Date.parse(point.time)
         const count = point.count ?? 1
         if (!Number.isFinite(time) || typeof point.value !== 'number' || !Number.isSafeInteger(point.value) || point.value < 0 || !Number.isSafeInteger(count) || count < 1 || seen.has(time))
-          return missing('历史包含缺失、重复或异常流量样本')
+          return missing(tl('历史包含缺失、重复或异常流量样本', 'History contains missing, duplicate, or anomalous traffic samples'))
         if (row.metric_key.startsWith('traffic.') && point.value / count > MAX_SAMPLE_BYTES)
-          return missing('历史流量增量异常，未计入配额')
+          return missing(tl('历史流量增量异常，未计入配额', 'Anomalous traffic increment excluded from quota'))
         seen.add(time)
         normalized.push({ time, value: point.value, count })
       }
       points.set(row.metric_key, normalized.sort((a, b) => a.time - b.time))
     }
     if (points.size !== TRAFFIC_METRICS.length)
-      return missing('缺少可靠的上传、下载或周期起点历史')
+      return missing(tl('缺少可靠的上传、下载或周期起点历史', 'Missing reliable upload, download, or cycle-start history'))
     const baseline = ['net.total.up', 'net.total.down'].every(key => points.get(key)!.some(p => p.time <= period.start && p.time >= period.start - HOUR))
     if (asOf === period.start)
-      return baseline ? { status: 'ready', period, asOf, up: 0, down: 0, reason: '有可靠起点的新周期空区间' } : missing('周期起点缺少可靠历史；未假设起点为零')
+      return baseline ? { status: 'ready', period, asOf, up: 0, down: 0, reason: tl('有可靠起点的新周期空区间', 'Empty range at start of new cycle with verified baseline') } : missing(tl('周期起点缺少可靠历史；未假设起点为零', 'Missing reliable history at cycle start; baseline not assumed zero'))
     const totals: number[] = []
     let complete = baseline
     let observedFrom = Number.POSITIVE_INFINITY
     for (const key of ['traffic.up', 'traffic.down']) {
       const records = points.get(key)!.filter(p => p.time >= period.start && p.time < asOf)
       if (!records.length)
-        return missing('当前周期没有已记录的上传或下载增量')
+        return missing(tl('当前周期没有已记录的上传或下载增量', 'No recorded upload or download increments in current cycle'))
       observedFrom = Math.min(observedFrom, records[0]!.time)
       if (records[0]!.time > period.start + HOUR || asOf - records.at(-1)!.time > interval + 90000)
         complete = false
@@ -202,14 +203,14 @@ export function resolveTrafficMetrics(raw: unknown, uuid: string, period: Traffi
         complete = false
       const sum = records.reduce((value, p) => value + p.value, 0)
       if (!Number.isSafeInteger(sum))
-        return missing('累计增量超出安全精度')
+        return missing(tl('累计增量超出安全精度', 'Cumulative increment exceeds safe precision'))
       totals.push(sum)
     }
     if (!Number.isSafeInteger(totals[0]! + totals[1]!))
-      return missing('累计增量超出安全精度')
-    return { status: complete ? 'ready' : 'partial', period, asOf, up: totals[0]!, down: totals[1]!, observedFrom, reason: complete ? 'Komari 原生流量增量（保留重启/回绕处理）' : '周期起点、内部或近期历史不完整；仅显示已记录的原生增量，不计算完整周期配额' }
+      return missing(tl('累计增量超出安全精度', 'Cumulative increment exceeds safe precision'))
+    return { status: complete ? 'ready' : 'partial', period, asOf, up: totals[0]!, down: totals[1]!, observedFrom, reason: complete ? tl('Komari 原生流量增量（保留重启/回绕处理）', 'Komari native traffic increments (reboot/wrap-safe)') : tl('周期起点、内部或近期历史不完整；仅显示已记录的原生增量，不计算完整周期配额', 'Cycle start, intermediate, or recent history is incomplete; showing only recorded native increments without computing full-cycle quota') }
   }
   catch {
-    return missing('流量历史无效；未更改累计计数器')
+    return missing(tl('流量历史无效；未更改累计计数器', 'Invalid traffic history; cumulative counters unchanged'))
   }
 }

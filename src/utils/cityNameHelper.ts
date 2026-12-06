@@ -1,3 +1,5 @@
+import { isEnglish } from '@/utils/i18n'
+
 const CITY_NAME_ZH_MAP: Record<string, string> = {
   'amsterdam': '阿姆斯特丹',
   'ashburn': '阿什本',
@@ -71,11 +73,26 @@ function normalizeCityName(city: string): string {
     .trim()
 }
 
+const WORD_INITIAL_REGEX = /\b\w/g
+
+const CITY_NAME_EN_MAP: Record<string, string> = Object.fromEntries(
+  Object.entries(CITY_NAME_ZH_MAP).map(([en, zh]) => [
+    zh,
+    en.replace(WORD_INITIAL_REGEX, char => char.toUpperCase()),
+  ]),
+)
+
 export function formatCityNameZh(city: string | null | undefined): string {
   if (!city?.trim())
     return ''
 
   const trimmed = city.trim()
+  if (isEnglish.value) {
+    if (CJK_UNIFIED_IDEOGRAPH_REGEX.test(trimmed))
+      return CITY_NAME_EN_MAP[trimmed] || trimmed
+    return trimmed
+  }
+
   const mappedName = CITY_NAME_ZH_MAP[normalizeCityName(trimmed)]
   if (mappedName)
     return mappedName

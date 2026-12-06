@@ -1,10 +1,15 @@
 import type { ReturnRouteDisplay } from '@/utils/returnRoutes'
+import { tl } from '@/utils/i18n'
 
 const QUALIFICATION = /[（(]/
 const ROUTE_NAME = /^(?:CN2(?:GT|GIA)?|CTG(?:NET)?GIA|163|10099(?:\/CUG)?|9929|4837|CMNET|CMI(?:N?2)?)$/
 const PREMIUM = /^(?:CN2GIA|CTG(?:NET)?GIA|9929|CMIN?2)$/
-const NO_CURRENT_ROUTE = /^(?:未知|未测|未检测|无数据|暂无数据|已过期|过期|失败|探测失败|超时|权限不足|待复核|协议分歧|unknown|none|n\/a|[-—–]+)$/i
+const NO_CURRENT_ROUTE = /^(?:未知|未测|未检测|无数据|暂无数据|已过期|过期|失败|探测失败|超时|权限不足|待复核|协议分歧|unknown|not detected|not tested|no data|expired|failed|probe failed|timeout|probe timeout|permission denied|needs review|review|protocol mismatch|mismatch|unavailable|none|n\/a|[-—–]+)$/i
 const INVALID_ROUTE_STATE = /(?:^|[\s/])(?:unknown|expired|failed|timeout)(?:$|[\s/])/i
+const TIMEOUT_WORD_REGEX = /timeout/i
+const MIXED_WORD_REGEX = /\bmixed\b/i
+const CANDIDATE_WORD_REGEX = /candidate|unverified/i
+const UNKNOWN_EXACT_REGEX = /^unknown$/i
 
 /** Card-safe current labels only. Raw protocol evidence never belongs here. */
 export function summaryReturnRoutes(entries: ReturnRouteDisplay[], allowAutomatic: boolean): ReturnRouteDisplay[] {
@@ -24,15 +29,15 @@ export function summaryReturnRoutes(entries: ReturnRouteDisplay[], allowAutomati
 
 export function compactReturnRoute(entry: ReturnRouteDisplay): string {
   if (entry.status === 'not-detected')
-    return '未测'
+    return tl('未测', 'N/A')
   if (entry.status === 'expired')
-    return '过期'
+    return tl('过期', 'Expired')
   if (entry.status === 'failed')
-    return entry.label.includes('超时') ? '超时' : '失败'
+    return (entry.label.includes('超时') || TIMEOUT_WORD_REGEX.test(entry.label)) ? tl('超时', 'Timeout') : tl('失败', 'Failed')
   if (entry.protocolState === 'different')
-    return '协议分歧'
+    return tl('协议分歧', 'Mismatch')
   if (entry.protocolState === 'partial')
-    return '待复核'
+    return tl('待复核', 'Review')
   const label = entry.label.trim()
   const canonical = label.replaceAll(' ', '').replaceAll('-', '').toUpperCase()
   // Compact only known aliases, never arbitrary administrator text.
@@ -40,12 +45,12 @@ export function compactReturnRoute(entry: ReturnRouteDisplay): string {
     return label
   if (entry.source === 'manual')
     return canonical.replace('CN2GT', 'CN2').replace('CTGNETGIA', 'CTGGIA').replace('CMIN2', 'CMI2').replace('10099/CUG', '10099')
-  if (label.includes('CN2 GT') && label.includes('混合'))
+  if (label.includes('CN2 GT') && (label.includes('混合') || MIXED_WORD_REGEX.test(label)))
     return 'CN2GT/163?'
-  if (label.includes('GIA') && (label.includes('候选') || label.includes('未认证')))
+  if (label.includes('GIA') && (label.includes('候选') || label.includes('未认证') || CANDIDATE_WORD_REGEX.test(label)))
     return 'CN2GIA?'
   if (entry.status === 'unknown')
-    return label === '未知' ? '未知' : `${label.split(QUALIFICATION)[0]!.replaceAll(' ', '').replace('10099/CUG', '10099')}?`
+    return (label === '未知' || UNKNOWN_EXACT_REGEX.test(label)) ? tl('未知', 'Unknown') : `${label.split(QUALIFICATION)[0]!.replaceAll(' ', '').replace('10099/CUG', '10099')}?`
   return label.replaceAll(' ', '').replaceAll('-', '').replace('CN2GT', 'CN2').replace('CTGNETGIA', 'CTGGIA').replace('CMIN2', 'CMI2').replace('10099/CUG', '10099')
 }
 export function premiumManualRoute(entry: ReturnRouteDisplay): boolean {
@@ -53,5 +58,5 @@ export function premiumManualRoute(entry: ReturnRouteDisplay): boolean {
 }
 export function returnRouteTime(at: string | null): string {
   const time = at ? Date.parse(at) : Number.NaN
-  return Number.isFinite(time) ? `${new Date(time).toISOString().slice(0, 16).replace('T', ' ')} UTC` : '时间未提供'
+  return Number.isFinite(time) ? `${new Date(time).toISOString().slice(0, 16).replace('T', ' ')} UTC` : tl('时间未提供', 'Time unavailable')
 }

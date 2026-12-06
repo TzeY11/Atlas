@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import { isEnglish, tl } from '@/utils/i18n'
 
 /** 字节单位常量 */
 const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'] as const
@@ -8,10 +9,10 @@ const SECONDS_PER_DAY = 86400
 
 /** 时间单位配置（秒为单位） */
 const TIME_UNITS = [
-  { value: SECONDS_PER_DAY, label: '天' },
-  { value: 3600, label: '小时' },
-  { value: 60, label: '分钟' },
-  { value: 1, label: '秒' },
+  { value: SECONDS_PER_DAY, zh: '天', en: 'd' },
+  { value: 3600, zh: '小时', en: 'h' },
+  { value: 60, zh: '分钟', en: 'm' },
+  { value: 1, zh: '秒', en: 's' },
 ] as const
 
 /** 运行时间格式化精度类型 */
@@ -188,20 +189,21 @@ export function getUptimeDays(seconds: number | null | undefined): number {
  */
 export function formatUptime(seconds: number): string {
   if (!seconds || seconds <= 0)
-    return '0 秒'
+    return tl('0 秒', '0s')
 
   const parts: string[] = []
   let remaining = seconds
+  const en = isEnglish.value
 
-  for (const { value, label } of TIME_UNITS) {
+  for (const { value, zh, en: enLabel } of TIME_UNITS) {
     const amount = Math.floor(remaining / value)
     if (amount > 0) {
-      parts.push(`${amount} ${label}`)
+      parts.push(en ? `${amount}${enLabel}` : `${amount} ${zh}`)
       remaining %= value
     }
   }
 
-  return parts.length > 0 ? parts.join(' ') : '0 秒'
+  return parts.length > 0 ? parts.join(' ') : tl('0 秒', '0s')
 }
 
 /**
@@ -218,19 +220,20 @@ export function formatUptimeWithFormat(seconds: number, format: UptimeFormat = '
   const maxUnitIndex = FORMAT_MAX_UNIT_INDEX_MAP[format]
   const normalizedSeconds = Number(seconds)
   if (!Number.isFinite(normalizedSeconds) || normalizedSeconds <= 0)
-    return '0 秒'
+    return tl('0 秒', '0s')
 
   const parts: string[] = []
   let remaining = Math.floor(normalizedSeconds)
+  const en = isEnglish.value
 
   for (let i = 0; i < TIME_UNITS.length; i++) {
     const unit = TIME_UNITS[i]
     if (!unit)
       continue
-    const { value, label } = unit
+    const { value, zh, en: enLabel } = unit
     const amount = Math.floor(remaining / value)
     if (amount > 0) {
-      parts.push(`${amount} ${label}`)
+      parts.push(en ? `${amount}${enLabel}` : `${amount} ${zh}`)
       remaining %= value
     }
     // 达到最大单位索引时停止
@@ -240,8 +243,10 @@ export function formatUptimeWithFormat(seconds: number, format: UptimeFormat = '
   }
 
   // 如果没有任何单位有值，显示"不足 1 X"
-  if (parts.length === 0)
-    return `不足 1 ${TIME_UNITS[maxUnitIndex]?.label ?? '秒'}`
+  if (parts.length === 0) {
+    const unit = TIME_UNITS[maxUnitIndex]
+    return en ? `< 1${unit?.en ?? 's'}` : `不足 1 ${unit?.zh ?? '秒'}`
+  }
 
   return parts.join(' ')
 }

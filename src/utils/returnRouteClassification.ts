@@ -4,9 +4,15 @@
 // Full permission notice: public/licenses/transit-MIT.txt.
 // Atlas deliberately does NOT inherit upstream's confident GIA/rank claims,
 // treating IP-prefix hints as real ASNs, shell execution, or tag-write transport.
+import { tl } from '@/utils/i18n'
+
 export const RETURN_CARRIERS = ['telecom', 'unicom', 'mobile'] as const
 export type ReturnCarrier = typeof RETURN_CARRIERS[number]
-export const RETURN_CARRIER_NAMES: Record<ReturnCarrier, string> = { telecom: '电信', unicom: '联通', mobile: '移动' }
+export const RETURN_CARRIER_NAMES: Record<ReturnCarrier, string> = {
+  get telecom() { return tl('电信', 'Telecom') },
+  get unicom() { return tl('联通', 'Unicom') },
+  get mobile() { return tl('移动', 'Mobile') },
+}
 
 // IDs, never an arbitrary hostname/command. This module only validates data;
 // importing it or changing theme settings never schedules a network probe.
@@ -44,12 +50,12 @@ export function classifyReturnRoute(carrier: ReturnCarrier, hops: readonly Retur
   const ordered = [...hops].sort((a, b) => a.ttl - b.ttl)
   const names: Record<number, string> = { ...BACKBONES.telecom, ...BACKBONES.unicom, ...BACKBONES.mobile }
   const matches = ordered.filter(hop => hop.asns.some(asn => BACKBONES[carrier][asn]))
-  const evidence = ordered.map(h => `TTL${h.ttl} ${h.asns.length ? h.asns.map(n => `AS${n}`).join('/') : '*'}`).join(' → ') || '没有可识别的逐跳 ASN'
-  const uncertain = (label = '未知'): RouteClassification => ({ label, confidence: 'uncertain', evidence })
+  const evidence = ordered.map(h => `TTL${h.ttl} ${h.asns.length ? h.asns.map(n => `AS${n}`).join('/') : '*'}`).join(' → ') || tl('没有可识别的逐跳 ASN', 'No identifiable per-hop ASN')
+  const uncertain = (label = tl('未知', 'Unknown')): RouteClassification => ({ label, confidence: 'uncertain', evidence })
   if (!matches.length) {
     const allowed = carrier === 'telecom' ? ['CN2', '163'] : carrier === 'mobile' ? ['CMI'] : []
     const hints = [...new Set(ordered.filter(h => !h.asns.length).flatMap(h => h.prefixHints ?? []))].filter(h => allowed.includes(h))
-    return uncertain(hints.length ? `疑似 ${hints.join('/')}（仅 IP 前缀，非 ASN）` : '未知')
+    return uncertain(hints.length ? tl(`疑似 ${hints.join('/')}（仅 IP 前缀，非 ASN）`, `Suspected ${hints.join('/')} (IP prefix only, no ASN)`) : tl('未知', 'Unknown'))
   }
   const segments: number[] = []
   for (const hop of ordered) {
@@ -62,18 +68,18 @@ export function classifyReturnRoute(carrier: ReturnCarrier, hops: readonly Retur
   const ambiguous = ordered.some((h, i) => h.asns.length > 1 || (i > 0 && h.ttl === ordered[i - 1]!.ttl))
   const hidden = ordered.some((h, i) => !h.asns.length || (i > 0 && h.ttl - ordered[i - 1]!.ttl > 1))
   if (!reachedTarget || matches.length < 2 || ambiguous)
-    return uncertain(`${unique.map(n => names[n]).join(' / ')}（不确定）`)
+    return uncertain(`${unique.map(n => names[n]).join(' / ')}${tl('（不确定）', ' (uncertain)')}`)
   // Collapse only adjacent equal observations, not a global ASN set: a return
   // to a previous backbone remains visible, e.g. 10099 → 4837 → 10099.
   if (carrier === 'telecom' && segments.length === 2 && segments[0] === 4134 && segments[1] === 4809)
-    return { label: `CN2 GT 候选 / 163 混合${hidden ? '（疑似，隐藏跳）' : ''}`, confidence: 'mixed', evidence }
+    return { label: `${tl('CN2 GT 候选 / 163 混合', 'CN2 GT candidate / 163 mixed')}${hidden ? tl('（疑似，隐藏跳）', ' (suspected, hidden hops)') : ''}`, confidence: 'mixed', evidence }
   if (carrier === 'telecom' && segments.length === 1 && segments[0] === 4809) {
     const ips = matches.flatMap(h => h.ips ?? [])
     if (hidden || (ips.length > 0 && new Set(ips).size < 2))
-      return uncertain('CN2（不确定）')
-    return uncertain('CN2（GIA 候选，未认证）')
+      return uncertain(tl('CN2（不确定）', 'CN2 (uncertain)'))
+    return uncertain(tl('CN2（GIA 候选，未认证）', 'CN2 (GIA candidate, unverified)'))
   }
   if (segments.length > 1)
-    return { label: `${segments.map(n => names[n] === '10099 / CUG' ? '10099' : names[n]).join(' → ')} 混合${hidden ? '（疑似，隐藏跳）' : ''}`, confidence: 'mixed', evidence }
-  return hidden ? uncertain(`${names[segments[0]!] ?? '未知'}（不确定，隐藏跳）`) : { label: names[segments[0]!] ?? '未知', confidence: 'observed', evidence }
+    return { label: `${segments.map(n => names[n] === '10099 / CUG' ? '10099' : names[n]).join(' → ')} ${tl('混合', 'mixed')}${hidden ? tl('（疑似，隐藏跳）', ' (suspected, hidden hops)') : ''}`, confidence: 'mixed', evidence }
+  return hidden ? uncertain(`${names[segments[0]!] ?? tl('未知', 'Unknown')}${tl('（不确定，隐藏跳）', ' (uncertain, hidden hops)')}`) : { label: names[segments[0]!] ?? tl('未知', 'Unknown'), confidence: 'observed', evidence }
 }

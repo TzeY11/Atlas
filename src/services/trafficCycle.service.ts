@@ -5,6 +5,7 @@ import { shallowRef } from 'vue'
 import { getAuthSession } from '@/services/auth.service'
 import { SharedCache } from '@/services/cache.service'
 import { requestManager } from '@/services/request.service'
+import { tl } from '@/utils/i18n'
 import { validSchedule } from '@/utils/resetSchedule'
 import { getSharedRpc } from '@/utils/rpc'
 import { combineTrafficSnapshots, isNodeUUID, resolveTrafficMetrics, TRAFFIC_METRICS, TRAFFIC_TIME_ZONE, trafficPeriod, trafficQueryRanges, trafficSnapshot } from '@/utils/trafficCycle'
@@ -17,13 +18,13 @@ const closedRanges = new SharedCache<TrafficCycleSnapshot>({ maxSize: 500, ttl: 
 export function subscribeTrafficCycle(uuid: string, resetDay: number | ResetSchedule): { snapshot: ShallowRef<TrafficCycleSnapshot>, release: () => void } {
   const schedule = typeof resetDay === 'number' ? { resetDay, timeZone: TRAFFIC_TIME_ZONE, hour: 0, minute: 0 } : resetDay
   if (!isNodeUUID(uuid) || !validSchedule(schedule))
-    throw new Error('无效的节点或重置日')
+    throw new Error(tl('无效的节点或重置日', 'Invalid node or reset day'))
   const admin = getAuthSession().authenticated
   const key = `${admin ? 'admin' : 'public'}:${uuid}:${schedule.resetDay}:${schedule.timeZone}:${schedule.hour}:${schedule.minute}:${schedule.second ?? 0}`
   let entry = entries.get(key)
   if (!entry) {
     const now = Date.now()
-    entry = { value: shallowRef(trafficSnapshot('loading', trafficPeriod(schedule, now), now, '正在读取周期历史')), refs: 0, refreshing: false }
+    entry = { value: shallowRef(trafficSnapshot('loading', trafficPeriod(schedule, now), now, tl('正在读取周期历史', 'Loading cycle history'))), refs: 0, refreshing: false }
     entries.set(key, entry)
   }
   const state = entry
@@ -39,7 +40,7 @@ export function subscribeTrafficCycle(uuid: string, resetDay: number | ResetSche
     const requestKey = `traffic-cycle:${key}:${period.start}:${end}`
     state.requestKey = requestKey
     if (state.value.value.period.start !== period.start)
-      state.value.value = trafficSnapshot('loading', period, now, '正在读取新周期历史')
+      state.value.value = trafficSnapshot('loading', period, now, tl('正在读取新周期历史', 'Loading new cycle history'))
     try {
       const parts = await requestManager.run(requestKey, signal => Promise.all(trafficQueryRanges(period, end).map(async (range) => {
         const rangeKey = `${key}:${period.start}:${range.start}:${range.end}:${range.maxPoints}`
@@ -68,7 +69,7 @@ export function subscribeTrafficCycle(uuid: string, resetDay: number | ResetSche
     }
     catch {
       if (state.refs && getAuthSession().authenticated === admin)
-        state.value.value = trafficSnapshot('error', period, now, '无法读取原生流量历史；未用累计量冒充周期配额')
+        state.value.value = trafficSnapshot('error', period, now, tl('无法读取原生流量历史；未用累计量冒充周期配额', 'Unable to load native traffic history; cumulative counters are not substituted for cycle quota'))
     }
     finally {
       state.refreshing = false

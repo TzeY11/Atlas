@@ -3,6 +3,7 @@ import type { ProtocolPaths } from '@/utils/routeProbeSnapshot'
 import { computed, onScopeDispose, toValue, watch } from 'vue'
 import { probeConnection, probeSnapshot, publicProbeSnapshot, subscribePublicRouteProbe, subscribeRouteProbe } from '@/services/routeProbe.service'
 import { useAppStore } from '@/stores/app'
+import { tl } from '@/utils/i18n'
 import { resolveReturnRoutes } from '@/utils/returnRoutes'
 import { protocolRouteDisplay, withProbeResults } from '@/utils/routeProbeSnapshot'
 
@@ -52,7 +53,7 @@ export function useNodeReturnRoutes(uuid: MaybeRefOrGetter<string>) {
     const paths = protocolEvidence.value?.[entry.carrier]
     return paths ? protocolRouteDisplay(toValue(uuid), entry, paths, app.returnRouteTtlHours, app.returnRouteNow) : entry
   }))
-  const companionStatus = computed(() => !app.returnRouteCompanionEnabled ? '' : !app.privateFeaturesAllowed ? '自动结果仅管理员可见' : !app.returnRouteAutoEnabled ? '自动结果消费已关闭' : `${probeConnection.value} · ${probeSnapshot.value.nodes[toValue(uuid)]?.state ?? '等待助手'}`)
+  const companionStatus = computed(() => !app.returnRouteCompanionEnabled ? '' : !app.privateFeaturesAllowed ? tl('自动结果仅管理员可见', 'Automatic results are visible to admins only') : !app.returnRouteAutoEnabled ? tl('自动结果消费已关闭', 'Automatic results are disabled') : `${probeConnection.value} · ${probeSnapshot.value.nodes[toValue(uuid)]?.state ?? tl('等待助手', 'Waiting for helper')}`)
   const quality = computed(() => connected.value || publicConnected.value ? activeSnapshot.value.nodes[toValue(uuid)]?.quality : undefined)
   return { entries, rawEvidence, protocolEvidence, quality, companionStatus, visible: computed(() => app.returnRoutesVisible), configError: computed(() => app.returnRouteConfig.error) }
 }

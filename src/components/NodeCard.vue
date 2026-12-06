@@ -16,6 +16,7 @@ import { useNodeCarrierPingSource } from '@/composables/useNodeCarrierPingSource
 import { useNodeTraffic } from '@/composables/useNodeTraffic'
 import { useAppStore } from '@/stores/app'
 import { formatBytesPerSecondWithConfig, formatBytesWithConfig, formatDateTime, getStatus, getUptimeDays } from '@/utils/helper'
+import { formatCarrierLabel, getIntlLocale, tl } from '@/utils/i18n'
 import { getDiskPercentage, getMemoryPercentage, hasTrafficLimit } from '@/utils/nodeMetricsHelper'
 import { getOSImage, getOSName } from '@/utils/osImageHelper'
 import { getRegionCode, getRegionDisplayName } from '@/utils/regionHelper'
@@ -87,7 +88,7 @@ const formatBytes = (bytes: number) => formatBytesWithConfig(bytes, appStore.byt
 const formatBytesPerSecond = (bytes: number) => formatBytesPerSecondWithConfig(bytes, appStore.byteDecimals)
 function formatConnectionCount(value: number | undefined): string {
   return props.node.online && typeof value === 'number' && Number.isFinite(value) && value >= 0
-    ? Math.round(value).toLocaleString('en-US')
+    ? Math.round(value).toLocaleString(getIntlLocale())
     : '—'
 }
 const offlineTime = computed(() => formatDateTime(props.node.time))
@@ -98,7 +99,9 @@ const memStatus = computed(() => getStatus(memPercentage.value))
 const swapTooltip = computed(() => {
   const used = formatBytes(Math.max(0, props.node.swap ?? 0))
   const total = Math.max(0, props.node.swap_total ?? 0)
-  return total > 0 ? `Swap 已用 ${used} / 总计 ${formatBytes(total)}` : `Swap 已用 ${used}`
+  return total > 0
+    ? tl(`Swap 已用 ${used} / 总计 ${formatBytes(total)}`, `Swap Used ${used} / Total ${formatBytes(total)}`)
+    : tl(`Swap 已用 ${used}`, `Swap Used ${used}`)
 })
 const diskPercentage = computed(() => getDiskPercentage(props.node))
 const diskStatus = computed(() => getStatus(diskPercentage.value))
@@ -121,14 +124,22 @@ const { used: trafficUsed, percentage, remaining: trafficRemaining, label: traff
 const trafficReady = computed(() => trafficAvailable.value && trafficBasis.value !== 'billing-cycle-partial')
 const trafficUsedPercentage = computed(() => percentage.value ?? 0)
 const trafficPercentageText = computed(() => !trafficReady.value ? '—' : hasTrafficLimit(props.node) ? `${trafficUsedPercentage.value.toFixed(1)}%` : '∞')
-const trafficTooltip = computed(() => trafficBasis.value === 'machine-cumulative' ? '未设置流量周期；比例仅为累计参考，不是周期配额，不计算周期剩余额度' : trafficBasis.value === 'billing-cycle-partial' ? trafficSnapshot.value!.reason : !trafficReady.value ? '周期历史数据不足，未估算剩余额度' : trafficRemaining.value === null ? '本周期用量；未设置流量上限' : `本周期剩余 ${formatBytes(trafficRemaining.value)}`)
+const trafficTooltip = computed(() => trafficBasis.value === 'machine-cumulative'
+  ? tl('未设置流量周期；比例仅为累计参考，不是周期配额，不计算周期剩余额度', 'No billing cycle set; ratio is cumulative reference only, not a cycle quota, and remaining quota is not calculated')
+  : trafficBasis.value === 'billing-cycle-partial'
+    ? trafficSnapshot.value!.reason
+    : !trafficReady.value
+        ? tl('周期历史数据不足，未估算剩余额度', 'Insufficient cycle history to estimate remaining quota')
+        : trafficRemaining.value === null
+          ? tl('本周期用量；未设置流量上限', 'Current cycle usage; no traffic limit set')
+          : tl(`本周期剩余 ${formatBytes(trafficRemaining.value)}`, `${formatBytes(trafficRemaining.value)} remaining this cycle`))
 
 const nodeMessage = computed(() => props.node.message?.trim() ?? '')
 const nodeMessageTooltip = computed(() => {
   const message = nodeMessage.value
   if (!message)
     return ''
-  const updatedAt = props.node.status_updated_at ? `\n更新时间：${formatDateTime(props.node.status_updated_at)}` : ''
+  const updatedAt = props.node.status_updated_at ? `\n${tl('更新时间：', 'Updated: ')}${formatDateTime(props.node.status_updated_at)}` : ''
   return `${message}${updatedAt}`
 })
 
@@ -165,7 +176,7 @@ const showPrice = computed(() => appStore.privateFeaturesAllowed || !appStore.hi
 
 const uptimeDaysText = computed(() => {
   const days = getUptimeDays(props.node.uptime)
-  return appStore.lang === 'zh-CN' ? `在线 ${days} 天` : `${days} days online`
+  return appStore.lang === 'zh-CN' ? `在线 ${days} 天` : (days === 1 ? '1 day online' : `${days} days online`)
 })
 
 const priceText = computed(() => {
@@ -205,7 +216,7 @@ const remainingInfoTags = computed<RemainingInfoTag[]>(() => {
     items.push({ icon: 'tabler:calendar-stats', prefix: '剩余', value: String(days), unit: '天', className: expiryClass })
   }
   else {
-    items.push({ icon: 'tabler:calendar-stats', prefix: 'left', value: String(days), unit: 'days', className: expiryClass })
+    items.push({ icon: 'tabler:calendar-stats', value: String(days), unit: 'd left', className: expiryClass })
   }
 
   if (showPrice.value) {
@@ -237,7 +248,7 @@ function hasRegion(region: string | null | undefined): boolean {
     :class="[!props.node.online && '!shadow-destructive/30']"
     role="button"
     tabindex="0"
-    :aria-label="`查看节点 ${props.node.name} 详情`"
+    :aria-label="tl(`查看节点 ${props.node.name} 详情`, `View details for ${props.node.name}`)"
     @click="emit('click')"
     @keydown="handleKeyboardOpen"
   >
@@ -264,7 +275,7 @@ function hasRegion(region: string | null | undefined): boolean {
           class="inline-flex shrink-0 text-amber-500"
           content-class="w-56 whitespace-pre-line leading-snug text-left"
         >
-          <Icon icon="tabler:alert-triangle-filled" width="14" height="14" aria-label="节点消息" />
+          <Icon icon="tabler:alert-triangle-filled" width="14" height="14" :aria-label="tl('节点消息', 'Node message')" />
         </DataTooltip>
       </div>
     </template>
@@ -276,8 +287,8 @@ function hasRegion(region: string | null | undefined): boolean {
           type="button"
           class="inline-flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-slate-500/10 hover:text-amber-500"
           :class="isFavorite && 'text-amber-500'"
-          :aria-label="isFavorite ? `取消收藏 ${props.node.name}` : `收藏 ${props.node.name}`"
-          :title="isFavorite ? '取消收藏' : '收藏节点'"
+          :aria-label="isFavorite ? tl(`取消收藏 ${props.node.name}`, `Remove ${props.node.name} from favorites`) : tl(`收藏 ${props.node.name}`, `Add ${props.node.name} to favorites`)"
+          :title="isFavorite ? tl('取消收藏', 'Unfavorite') : tl('收藏节点', 'Favorite node')"
           @click.stop="toggleFavorite"
           @keydown.stop
         >
@@ -326,7 +337,7 @@ function hasRegion(region: string | null | undefined): boolean {
 
             <div class="flex flex-col gap-1" :title="swapTooltip">
               <div class="flex justify-between text-xs">
-                <span class="inline-flex items-center text-emerald-500" role="img" title="内存" aria-label="内存">
+                <span class="inline-flex items-center text-emerald-500" role="img" :title="tl('内存', 'Memory')" :aria-label="tl('内存', 'Memory')">
                   <Icon :icon="NODE_METRIC_ICONS.memory" data-node-metric-icon="memory" width="12" height="12" aria-hidden="true" />
                 </span>
                 <span class="tabular-nums font-medium">{{ memPercentage.toFixed(1) }}%</span>
@@ -383,7 +394,7 @@ function hasRegion(region: string | null | undefined): boolean {
             <div class="flex justify-between text-xs">
               <span class="inline-flex min-w-0 items-center gap-1 text-muted-foreground">
                 <Icon :icon="NODE_METRIC_ICONS.memory" data-node-metric-icon="memory" width="13" height="13" class="shrink-0 text-emerald-500" aria-hidden="true" />
-                <span class="truncate">内存</span>
+                <span class="truncate">{{ tl('内存', 'Memory') }}</span>
               </span>
               <span class="tabular-nums font-medium">{{ memPercentage.toFixed(1) }}%</span>
             </div>
@@ -398,7 +409,7 @@ function hasRegion(region: string | null | undefined): boolean {
             <div class="flex justify-between text-xs">
               <span class="inline-flex min-w-0 items-center gap-1 text-muted-foreground">
                 <Icon :icon="NODE_METRIC_ICONS.disk" data-node-metric-icon="disk" width="13" height="13" class="shrink-0 text-orange-500" aria-hidden="true" />
-                <span class="truncate">硬盘</span>
+                <span class="truncate">{{ tl('硬盘', 'Disk') }}</span>
               </span>
               <span class="tabular-nums font-medium">{{ diskPercentage.toFixed(1) }}%</span>
             </div>
@@ -439,13 +450,13 @@ function hasRegion(region: string | null | undefined): boolean {
         >
           <div class="flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-400/20 dark:border-white/10 bg-slate-500/5 text-[11px] shadow-inner backdrop-blur-sm">
             <div class="flex items-center justify-between gap-1 border-b border-slate-400/20 dark:border-white/10 px-2.5 @max-[380px]/card:px-2 py-1.5">
-              <span class="font-medium text-foreground/90">网络概览</span>
-              <span class="text-[10px] text-muted-foreground/70">{{ appStore.connectionCountsVisible ? '实时' : '状态' }}</span>
+              <span class="font-medium text-foreground/90">{{ tl('网络概览', 'Network') }}</span>
+              <span class="text-[10px] text-muted-foreground/70">{{ appStore.connectionCountsVisible ? tl('实时', 'Live') : tl('状态', 'Status') }}</span>
             </div>
             <div class="grid flex-1 grid-cols-2">
               <!-- 实时网速 -->
               <div class="flex min-w-0 flex-col justify-center gap-0.5 overflow-hidden border-b border-r border-slate-400/15 dark:border-white/8 px-2 @max-[380px]/card:px-1.5 py-1.5">
-                <span class="text-[10px] leading-none text-muted-foreground/70">网速</span>
+                <span class="text-[10px] leading-none text-muted-foreground/70">{{ tl('网速', 'Speed') }}</span>
                 <div class="text-[11px] @max-[380px]/card:text-[10px] leading-tight text-success flex items-center gap-1 min-w-0">
                   <Icon icon="tabler:chevron-up" width="11" height="11" class="shrink-0" />
                   <span class="truncate min-w-0 tabular-nums">{{ formatBytesPerSecond(props.node.net_out ?? 0) }}</span>
@@ -458,7 +469,7 @@ function hasRegion(region: string | null | undefined): boolean {
 
               <!-- 总流量 -->
               <div class="flex min-w-0 flex-col justify-center gap-0.5 overflow-hidden border-b border-slate-400/15 dark:border-white/8 px-2 @max-[380px]/card:px-1.5 py-1.5">
-                <span class="text-[10px] leading-none text-muted-foreground/70">总流量</span>
+                <span class="text-[10px] leading-none text-muted-foreground/70">{{ tl('总流量', 'Traffic') }}</span>
                 <div class="text-[11px] @max-[380px]/card:text-[10px] leading-tight text-muted-foreground flex items-center gap-1 min-w-0" data-machine-direction="up">
                   <Icon icon="tabler:upload" width="11" height="11" class="shrink-0" />
                   <span class="truncate min-w-0 tabular-nums">{{ trafficUp === null ? '—' : formatBytes(trafficUp ?? 0) }}</span>
@@ -474,7 +485,7 @@ function hasRegion(region: string | null | undefined): boolean {
                 class="flex min-w-0 flex-col justify-center gap-0.5 overflow-hidden px-2 @max-[380px]/card:px-1.5 py-1.5"
                 :class="appStore.connectionCountsVisible ? 'border-r border-slate-400/15 dark:border-white/8' : 'col-span-2'"
               >
-                <span class="text-[10px] leading-none text-muted-foreground/70">{{ remainingInfoTags.length ? '到期' : '负载' }}</span>
+                <span class="text-[10px] leading-none text-muted-foreground/70">{{ remainingInfoTags.length ? tl('到期', 'Expiry') : tl('负载', 'Load') }}</span>
                 <template v-if="remainingInfoTags.length">
                   <div
                     v-for="(item, i) in remainingInfoTags" :key="i"
@@ -506,7 +517,7 @@ function hasRegion(region: string | null | undefined): boolean {
                 data-node-connections
                 class="flex min-w-0 flex-col justify-center gap-0.5 overflow-hidden px-2 @max-[380px]/card:px-1.5 py-1.5"
               >
-                <span class="text-[10px] leading-none text-muted-foreground/70">连接</span>
+                <span class="text-[10px] leading-none text-muted-foreground/70">{{ tl('连接', 'Conn') }}</span>
                 <div v-if="appStore.showTcpConnections" data-node-connection="tcp" class="text-[11px] @max-[380px]/card:text-[10px] leading-tight text-muted-foreground flex items-center justify-between gap-1 min-w-0">
                   <span class="shrink-0">TCP</span>
                   <span class="truncate min-w-0 tabular-nums" :title="formatConnectionCount(props.node.connections)">{{ formatConnectionCount(props.node.connections) }}</span>
@@ -602,12 +613,12 @@ function hasRegion(region: string | null | undefined): boolean {
             data-node-ping-bars="latency"
             class="group/panel relative flex flex-col rounded-lg bg-slate-500/5"
             :class="[nodeCardCarrierPingPanelClass, !props.node.online ? 'blur-xs opacity-50' : '']"
-            :aria-label="`${props.node.name} 三网延迟监测`"
+            :aria-label="tl(`${props.node.name} 三网延迟监测`, `${props.node.name} carrier latency monitor`)"
             @click.stop="emit('pingClick')"
           >
             <div class="flex items-center justify-between text-[11px] leading-none">
-              <span class="text-muted-foreground">延迟</span>
-              <span class="text-[10px] text-muted-foreground/70">{{ isTransit ? (appStore.lang === 'zh-CN' ? '中转估算' : 'Transit estimate') : '三网' }}</span>
+              <span class="text-muted-foreground">{{ tl('延迟', 'Latency') }}</span>
+              <span class="text-[10px] text-muted-foreground/70">{{ isTransit ? tl('中转估算', 'Transit Est.') : tl('三网', 'ISPs') }}</span>
             </div>
 
             <div class="grid min-h-0 flex-1 grid-rows-3 gap-1">
@@ -621,7 +632,7 @@ function hasRegion(region: string | null | undefined): boolean {
                 <div class="flex min-w-0 items-center justify-between gap-1 text-[10px] leading-none">
                   <span class="flex min-w-0 items-center gap-1 text-muted-foreground">
                     <span class="size-1.5 shrink-0 rounded-full" :class="carrier.dotClass" />
-                    <span class="truncate">{{ carrier.label }}</span>
+                    <span class="truncate">{{ formatCarrierLabel(carrier.label) }}</span>
                   </span>
                   <span class="shrink-0 tabular-nums font-medium">{{ carrier.latencyDisplay }}</span>
                 </div>
@@ -652,12 +663,12 @@ function hasRegion(region: string | null | undefined): boolean {
             data-node-ping-bars="loss"
             class="group/panel relative flex flex-col rounded-lg bg-slate-500/5"
             :class="[nodeCardCarrierPingPanelClass, !props.node.online ? 'blur-xs opacity-50' : '']"
-            :aria-label="`${props.node.name} 三网丢包监测`"
+            :aria-label="tl(`${props.node.name} 三网丢包监测`, `${props.node.name} carrier packet loss monitor`)"
             @click.stop="emit('pingClick')"
           >
             <div class="flex items-center justify-between text-[11px] leading-none">
-              <span class="text-muted-foreground">丢包</span>
-              <span class="text-[10px] text-muted-foreground/70">{{ isTransit ? (appStore.lang === 'zh-CN' ? '中转估算' : 'Transit estimate') : '三网' }}</span>
+              <span class="text-muted-foreground">{{ tl('丢包', 'Loss') }}</span>
+              <span class="text-[10px] text-muted-foreground/70">{{ isTransit ? tl('中转估算', 'Transit Est.') : tl('三网', 'ISPs') }}</span>
             </div>
 
             <div class="grid min-h-0 flex-1 grid-rows-3 gap-1">
@@ -671,7 +682,7 @@ function hasRegion(region: string | null | undefined): boolean {
                 <div class="flex min-w-0 items-center justify-between gap-1 text-[10px] leading-none">
                   <span class="flex min-w-0 items-center gap-1 text-muted-foreground">
                     <span class="size-1.5 shrink-0 rounded-full" :class="carrier.dotClass" />
-                    <span class="truncate">{{ carrier.label }}</span>
+                    <span class="truncate">{{ formatCarrierLabel(carrier.label) }}</span>
                   </span>
                   <span class="shrink-0 tabular-nums font-medium">{{ carrier.lossDisplay }}</span>
                 </div>
@@ -706,7 +717,7 @@ function hasRegion(region: string | null | undefined): boolean {
           class="absolute inset-0 flex flex-col items-center justify-center z-10 rounded-xl bg-white/20 dark:bg-black/20 backdrop-blur-[2px]"
         >
           <div class="text-sm font-semibold text-destructive">
-            离线
+            {{ tl('离线', 'Offline') }}
           </div>
           <div class="text-[11px] text-muted-foreground mt-1">
             {{ offlineTime }}

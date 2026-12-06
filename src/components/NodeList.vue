@@ -15,6 +15,7 @@ import { UI_CONFIG } from '@/constants/ui'
 import { useAppStore } from '@/stores/app'
 import { formatCityNameZh } from '@/utils/cityNameHelper'
 import { formatBytesPerSecondWithConfig, formatBytesWithConfig, formatDateTime, formatUptimeWithFormat, getStatus } from '@/utils/helper'
+import { tl } from '@/utils/i18n'
 import { parseNodeDisplayTags } from '@/utils/nodeDisplayTags'
 import { getRealtimeTotalSpeed, getTrafficUsedPercentage } from '@/utils/nodeMetricsHelper'
 import { getOSImage, getOSName } from '@/utils/osImageHelper'
@@ -63,20 +64,20 @@ function toggleFavorite(node: NodeData): void {
 // 未登录且开启「未登录隐藏价格」时，隐藏价格信息
 const showPrice = computed(() => appStore.privateFeaturesAllowed || !appStore.hidePriceWhenLoggedOut)
 
-const baseColumns: ColumnConfig[] = [
-  { key: 'status', label: '状态', width: '40px', sortable: false },
-  { key: 'os', label: '系统', width: '44px', sortable: false },
-  { key: 'name', label: '节点', width: 'minmax(180px, 0.85fr)', sortable: true },
-  { key: 'metadata', label: '信息', width: 'minmax(240px, 1.1fr)', sortable: false },
-  { key: 'uptime', label: '运行时间', width: '116px', sortable: true },
+const baseColumns = computed<ColumnConfig[]>(() => [
+  { key: 'status', label: tl('状态', 'Status'), width: '40px', sortable: false },
+  { key: 'os', label: tl('系统', 'OS'), width: '44px', sortable: false },
+  { key: 'name', label: tl('节点', 'Node'), width: 'minmax(180px, 0.85fr)', sortable: true },
+  { key: 'metadata', label: tl('信息', 'Info'), width: 'minmax(240px, 1.1fr)', sortable: false },
+  { key: 'uptime', label: tl('运行时间', 'Uptime'), width: '116px', sortable: true },
   { key: 'cpu', label: 'CPU', width: '100px', sortable: false },
-  { key: 'mem', label: '内存', width: '100px', sortable: false },
-  { key: 'disk', label: '硬盘', width: '100px', sortable: false },
-  { key: 'traffic', label: '流量', width: '104px', sortable: false },
-  { key: 'rate', label: '速率', width: '88px', sortable: true },
-]
+  { key: 'mem', label: tl('内存', 'Memory'), width: '100px', sortable: false },
+  { key: 'disk', label: tl('硬盘', 'Disk'), width: '100px', sortable: false },
+  { key: 'traffic', label: tl('流量', 'Traffic'), width: '104px', sortable: false },
+  { key: 'rate', label: tl('速率', 'Speed'), width: '88px', sortable: true },
+])
 
-const columns = computed(() => baseColumns.filter(col => col.key !== 'metadata' || appStore.nodeListMetadataEnabled))
+const columns = computed(() => baseColumns.value.filter(col => col.key !== 'metadata' || appStore.nodeListMetadataEnabled))
 const providerMetadataEnabled = computed(() => {
   return appStore.nodeListMetadataEnabled
     && appStore.nodeListMetadataFields.some(field => field === 'provider' || field === 'city' || field === 'asn')
@@ -258,7 +259,7 @@ function getNodeMessageTooltip(node: NodeData): string {
   const message = getNodeMessage(node)
   if (!message)
     return ''
-  const updatedAt = node.status_updated_at ? `\n更新时间：${formatDateTime(node.status_updated_at)}` : ''
+  const updatedAt = node.status_updated_at ? `\n${tl('更新时间：', 'Updated: ')}${formatDateTime(node.status_updated_at)}` : ''
   return `${message}${updatedAt}`
 }
 
@@ -416,7 +417,7 @@ function buildNodeMetadataItems(node: NodeData): NodeMetadataItem[] {
             :style="getRowTransitionStyle(index)"
             role="button"
             tabindex="0"
-            :aria-label="`查看节点 ${node.name} 详情`"
+            :aria-label="tl(`查看节点 ${node.name} 详情`, `View details for ${node.name}`)"
             @click="handleClick(node)"
             @keydown="handleRowKeydown($event, node)"
           >
@@ -444,8 +445,8 @@ function buildNodeMetadataItems(node: NodeData): NodeMetadataItem[] {
                       type="button"
                       class="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-slate-500/10 hover:text-amber-500"
                       :class="appStore.isFavoriteNode(node.uuid) && 'text-amber-500'"
-                      :aria-label="appStore.isFavoriteNode(node.uuid) ? `取消收藏 ${node.name}` : `收藏 ${node.name}`"
-                      :title="appStore.isFavoriteNode(node.uuid) ? '取消收藏' : '收藏节点'"
+                      :aria-label="appStore.isFavoriteNode(node.uuid) ? tl(`取消收藏 ${node.name}`, `Remove ${node.name} from favorites`) : tl(`收藏 ${node.name}`, `Add ${node.name} to favorites`)"
+                      :title="appStore.isFavoriteNode(node.uuid) ? tl('取消收藏', 'Unfavorite') : tl('收藏节点', 'Favorite node')"
                       @click.stop="toggleFavorite(node)"
                       @keydown.stop
                     >
@@ -459,7 +460,7 @@ function buildNodeMetadataItems(node: NodeData): NodeMetadataItem[] {
                       class="inline-flex shrink-0 text-amber-500"
                       content-class="w-56 whitespace-pre-line leading-snug text-left"
                     >
-                      <Icon icon="tabler:alert-triangle-filled" width="13" height="13" aria-label="节点消息" />
+                      <Icon icon="tabler:alert-triangle-filled" width="13" height="13" :aria-label="tl('节点消息', 'Node message')" />
                     </DataTooltip>
                   </div>
                   <div
@@ -585,7 +586,7 @@ function buildNodeMetadataItems(node: NodeData): NodeMetadataItem[] {
               <div class="grid gap-2 items-center justify-center" :style="gridStyle">
                 <div class="h-full space-y-1" :style="offlineOverlayContentStyle">
                   <div class="text-sm font-semibold truncate">
-                    <span class="text-destructive">离线</span> {{ node.name }}
+                    <span class="text-destructive">{{ tl('离线', 'Offline') }}</span> {{ node.name }}
                   </div>
                   <div class="text-xs font-medium text-foreground/65">
                     {{ formatOfflineTime(node) }}

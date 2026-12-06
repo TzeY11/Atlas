@@ -4,6 +4,7 @@ import { computed } from 'vue'
 import { useNodeGeoClusters } from '@/composables/useNodeGeoClusters'
 import { useAppStore } from '@/stores/app'
 import { buildEarthArcs } from '@/utils/earthArcs'
+import { tl } from '@/utils/i18n'
 
 const props = defineProps<{
   nodes?: NodeData[]
@@ -124,7 +125,7 @@ const arcPaths = computed<MapArcPath[]>(() => earthArcs.value.map((arc) => {
   <div :data-earth-arc-count="earthArcs.length" :data-earth-arc-motion="persistentEarthArcs ? 'persistent' : 'dynamic'" class="earth-map-scroll relative z-0 h-full w-full overflow-x-auto overflow-y-visible pointer-events-auto">
     <div class="earth-map-shell relative mx-auto h-full w-full overflow-hidden rounded-[1.5rem] border border-white/35 bg-background/35 shadow-[0_24px_80px_rgb(15_23_42/0.18)] backdrop-blur-2xl dark:border-cyan-200/10 dark:bg-slate-950/35">
       <div class="earth-map relative h-full min-w-0 overflow-hidden">
-        <svg class="map-svg absolute inset-0 size-full" :viewBox="`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`" preserveAspectRatio="xMidYMid meet" role="img" aria-label="真实地球贴图节点世界地图">
+        <svg class="map-svg absolute inset-0 size-full" :viewBox="`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`" preserveAspectRatio="xMidYMid meet" role="img" :aria-label="tl('真实地球贴图节点世界地图', 'World map of node locations')">
           <defs>
             <filter id="earth-relief" x="-4%" y="-4%" width="108%" height="108%">
               <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#ffffff" flood-opacity="0.14" />

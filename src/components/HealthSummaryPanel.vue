@@ -12,6 +12,7 @@ import { loadLoadRecords, loadPingRecords } from '@/services/history.service'
 import { analyzeDiskPrediction } from '@/services/prediction.service'
 import { useAppStore } from '@/stores/app'
 import { formatBytesPerSecondWithConfig, formatBytesWithConfig } from '@/utils/helper'
+import { getIntlLocale, tl } from '@/utils/i18n'
 import { getRealtimeTotalSpeed, getTrafficUsed, getTrafficUsedPercentage } from '@/utils/nodeMetricsHelper'
 
 interface HealthRangeOption {
@@ -60,11 +61,21 @@ const props = defineProps<{
 
 const appStore = useAppStore()
 const selectedRange = ref<HealthRangeOption['key']>('week')
-const generatedAt = ref<string>('')
+const generatedAtMs = ref<number | null>(null)
+const generatedAt = computed(() => generatedAtMs.value ? new Date(generatedAtMs.value).toLocaleString(getIntlLocale()) : '')
 const loading = ref(false)
 const historyLoading = ref(false)
-const error = ref<string | null>(null)
-const historyNote = ref('')
+const errorState = ref<{ kind: 'expired' | 'failed' | 'custom', message?: string } | null>(null)
+const error = computed<string | null>(() => {
+  if (!errorState.value)
+    return null
+  if (errorState.value.kind === 'expired')
+    return tl('登录状态已过期，请重新登录后生成健康摘要。', 'Session expired. Please log in again to generate a health summary.')
+  if (errorState.value.kind === 'failed')
+    return tl('生成健康摘要失败', 'Failed to generate health summary')
+  return errorState.value.message ?? null
+})
+const historyNoteState = ref<'none' | 'realtime' | 'fallback' | 'capped'>('none')
 const summaryRecords = ref<NodeHealthSummary[]>([])
 
 function trafficReferencePercentage(node: NodeData): number | null {
@@ -90,10 +101,10 @@ const rangeOptions = computed<HealthRangeOption[]>(() => {
   const preserveHours = appStore.publicSettings?.record_preserve_time || 720
   const allHours = Math.max(1, preserveHours)
   const options: HealthRangeOption[] = [
-    { key: 'day', label: '日', hours: 24 },
-    { key: 'week', label: '周', hours: 168 },
-    { key: 'month', label: '月', hours: 720 },
-    { key: 'all', label: '有史以来', hours: allHours },
+    { key: 'day', label: tl('日', 'Day'), hours: 24 },
+    { key: 'week', label: tl('周', 'Week'), hours: 168 },
+    { key: 'month', label: tl('月', 'Month'), hours: 720 },
+    { key: 'all', label: tl('有史以来', 'All Time'), hours: allHours },
   ]
   return options.filter(option => option.key === 'all' || allHours >= option.hours)
 })
@@ -102,6 +113,16 @@ const selectedHours = computed(() => rangeOptions.value.find(option => option.ke
 const HEALTH_LIST_LIMIT = 10
 const HEALTH_LOAD_MAX_COUNT = LOAD_RECORD_MAX_COUNT
 const HEALTH_PING_MAX_COUNT = PING_RECORD_MAX_COUNT
+
+const historyNote = computed(() => {
+  if (historyNoteState.value === 'realtime')
+    return tl('已先用实时数据生成摘要，历史趋势后台补全中。', 'Generated initial summary from live metrics; loading historical trends in the background.')
+  if (historyNoteState.value === 'fallback')
+    return tl('历史负载拉取失败，当前结果使用实时数据兜底。', 'Failed to fetch historical load data; showing live metrics as fallback.')
+  if (historyNoteState.value === 'capped')
+    return tl(`历史样本最多读取 ${HEALTH_LOAD_MAX_COUNT.toLocaleString(getIntlLocale())} 条，保证生成速度。`, `Capped at ${HEALTH_LOAD_MAX_COUNT.toLocaleString(getIntlLocale())} historical samples to keep generation fast.`)
+  return ''
+})
 
 function formatBytes(bytes: number): string {
   return formatBytesWithConfig(bytes, appStore.byteDecimals)
@@ -275,23 +296,24 @@ function buildNodeSummary(node: NodeData, recordsByClient: Map<string, StatusRec
 async function generateSummary(): Promise<void> {
   const granted = await appStore.requireLoginPermission('healthSummary', { force: true })
   if (!granted) {
-    error.value = '登录状态已过期，请重新登录后生成健康摘要。'
-    window.$message?.warning(error.value)
+    errorState.value = { kind: 'expired' }
+    if (error.value)
+      window.$message?.warning(error.value)
     return
   }
 
   const requestId = ++summaryRequestId
   loading.value = true
   historyLoading.value = false
-  error.value = null
-  historyNote.value = ''
-  generatedAt.value = new Date().toLocaleString('zh-CN')
+  errorState.value = null
+  historyNoteState.value = 'none'
+  generatedAtMs.value = Date.now()
 
   const realtimeRecordsByClient = buildCurrentLoadRecordsByClient()
   summaryRecords.value = props.nodes.map(node => buildNodeSummary(node, realtimeRecordsByClient, new Map<string, PingRecordLike[]>()))
   loading.value = false
   historyLoading.value = true
-  historyNote.value = '已先用实时数据生成摘要，历史趋势后台补全中。'
+  historyNoteState.value = 'realtime'
 
   try {
     const hours = selectedHours.value
@@ -304,14 +326,12 @@ async function generateSummary(): Promise<void> {
       return
 
     summaryRecords.value = props.nodes.map(node => buildNodeSummary(node, recordsByClient, pingRecordsByClient))
-    historyNote.value = recordsByClient === realtimeRecordsByClient
-      ? '历史负载拉取失败，当前结果使用实时数据兜底。'
-      : `历史样本最多读取 ${HEALTH_LOAD_MAX_COUNT.toLocaleString('zh-CN')} 条，保证生成速度。`
+    historyNoteState.value = recordsByClient === realtimeRecordsByClient ? 'fallback' : 'capped'
   }
   catch (err) {
     if (requestId !== summaryRequestId)
       return
-    error.value = err instanceof Error ? err.message : '生成健康摘要失败'
+    errorState.value = err instanceof Error ? { kind: 'custom', message: err.message } : { kind: 'failed' }
   }
   finally {
     if (requestId === summaryRequestId) {
@@ -342,7 +362,7 @@ function thresholdRisk(value: number, threshold: number, weight: number): number
 
 const riskRankNodes = computed<NodeRiskSummary[]>(() => summaries.value.map((node) => {
   if (!node.online)
-    return { node, score: 100, reasons: ['节点离线'] }
+    return { node, score: 100, reasons: [tl('节点离线', 'Node offline')] }
 
   const reasons: string[] = []
   let score = 0
@@ -357,29 +377,30 @@ const riskRankNodes = computed<NodeRiskSummary[]>(() => summaries.value.map((nod
   const memoryRisk = thresholdRisk(node.memoryPeak, loadThreshold, 20)
   if (memoryRisk > 0) {
     score += memoryRisk
-    reasons.push(`内存 ${node.memoryPeak.toFixed(0)}%`)
+    reasons.push(`${tl('内存', 'RAM')} ${node.memoryPeak.toFixed(0)}%`)
   }
   const diskRisk = thresholdRisk(node.diskUsagePercentage, loadThreshold, 15)
   if (diskRisk > 0) {
     score += diskRisk
-    reasons.push(`磁盘 ${node.diskUsagePercentage.toFixed(0)}%`)
+    reasons.push(`${tl('磁盘', 'Disk')} ${node.diskUsagePercentage.toFixed(0)}%`)
   }
   const trafficRisk = node.trafficUsedPercentage === null ? 0 : thresholdRisk(node.trafficUsedPercentage, trafficThreshold, 15)
   if (node.trafficUsedPercentage !== null && trafficRisk > 0) {
     score += trafficRisk
-    reasons.push(`流量配额 ${node.trafficUsedPercentage.toFixed(0)}%`)
+    reasons.push(`${tl('流量配额', 'Traffic Quota')} ${node.trafficUsedPercentage.toFixed(0)}%`)
   }
   if (node.avgLoss >= 5) {
     score += Math.min(15, node.avgLoss * 0.75)
-    reasons.push(`丢包 ${node.avgLoss.toFixed(1)}%`)
+    reasons.push(`${tl('丢包', 'Loss')} ${node.avgLoss.toFixed(1)}%`)
   }
   if (node.avgLatency >= 200) {
     score += Math.min(10, node.avgLatency / 100)
-    reasons.push(`延迟 ${Math.round(node.avgLatency)}ms`)
+    reasons.push(`${tl('延迟', 'Latency')} ${Math.round(node.avgLatency)}ms`)
   }
   if (node.diskPredictionDays !== null && node.diskPredictionDays <= appStore.diskPredictionThresholdDays) {
     score += 10
-    reasons.push(`磁盘约 ${Math.max(0, Math.ceil(node.diskPredictionDays))} 天后满`)
+    const days = Math.max(0, Math.ceil(node.diskPredictionDays))
+    reasons.push(tl(`磁盘约 ${days} 天后满`, `Disk full in ~${days}d`))
   }
 
   return { node, score: Math.min(100, Math.round(score)), reasons }
@@ -395,20 +416,41 @@ function riskScoreClass(score: number): string {
 
 const summaryLines = computed(() => {
   if (!generatedAt.value)
-    return ['选择时间范围后点击生成摘要，不会在首页自动重算。']
+    return [tl('选择时间范围后点击生成摘要，不会在首页自动重算。', 'Choose a time range and click Generate Summary. Summaries are not auto-computed on the home page.')]
 
   const lines: string[] = []
-  lines.push(`当前范围：${rangeOptions.value.find(option => option.key === selectedRange.value)?.label ?? '-'}，节点 ${props.nodes.length} 台，离线 ${offlineNodes.value.length} 台。`)
-  if (offlineNodes.value.length)
-    lines.push(`离线节点：${offlineNodes.value.slice(0, 6).map(node => node.name).join('、')}${offlineNodes.value.length > 6 ? '…' : ''}`)
-  if (diskFullSoon.value.length)
-    lines.push(`${diskFullSoon.value[0]?.name} 磁盘风险最高，预计 ${Math.ceil(diskFullSoon.value[0]?.diskPredictionDays ?? 0)} 天后满。`)
-  if (trafficWarnings.value.length)
-    lines.push(`${trafficWarnings.value[0]?.name} 流量配额最高：${trafficWarnings.value[0]?.trafficUsedPercentage?.toFixed(1)}%。`)
-  if (pingWarnings.value.length)
-    lines.push(`${pingWarnings.value[0]?.name} 网络质量异常：平均丢包 ${pingWarnings.value[0]?.avgLoss.toFixed(1)}%，平均延迟 ${Math.round(pingWarnings.value[0]?.avgLatency ?? 0)}ms。`)
+  const rangeLabel = rangeOptions.value.find(option => option.key === selectedRange.value)?.label ?? '-'
+  lines.push(tl(
+    `当前范围：${rangeLabel}，节点 ${props.nodes.length} 台，离线 ${offlineNodes.value.length} 台。`,
+    `Range: ${rangeLabel} · ${props.nodes.length} nodes total, ${offlineNodes.value.length} offline.`,
+  ))
+  if (offlineNodes.value.length) {
+    lines.push(tl(
+      `离线节点：${offlineNodes.value.slice(0, 6).map(node => node.name).join('、')}${offlineNodes.value.length > 6 ? '…' : ''}`,
+      `Offline nodes: ${offlineNodes.value.slice(0, 6).map(node => node.name).join(', ')}${offlineNodes.value.length > 6 ? '…' : ''}`,
+    ))
+  }
+  if (diskFullSoon.value.length) {
+    const days = Math.ceil(diskFullSoon.value[0]?.diskPredictionDays ?? 0)
+    lines.push(tl(
+      `${diskFullSoon.value[0]?.name} 磁盘风险最高，预计 ${days} 天后满。`,
+      `Highest disk risk: ${diskFullSoon.value[0]?.name} (estimated full in ${days}d).`,
+    ))
+  }
+  if (trafficWarnings.value.length) {
+    lines.push(tl(
+      `${trafficWarnings.value[0]?.name} 流量配额最高：${trafficWarnings.value[0]?.trafficUsedPercentage?.toFixed(1)}%。`,
+      `Highest traffic quota usage: ${trafficWarnings.value[0]?.name} (${trafficWarnings.value[0]?.trafficUsedPercentage?.toFixed(1)}%).`,
+    ))
+  }
+  if (pingWarnings.value.length) {
+    lines.push(tl(
+      `${pingWarnings.value[0]?.name} 网络质量异常：平均丢包 ${pingWarnings.value[0]?.avgLoss.toFixed(1)}%，平均延迟 ${Math.round(pingWarnings.value[0]?.avgLatency ?? 0)}ms。`,
+      `Network anomaly on ${pingWarnings.value[0]?.name}: avg loss ${pingWarnings.value[0]?.avgLoss.toFixed(1)}%, avg latency ${Math.round(pingWarnings.value[0]?.avgLatency ?? 0)}ms.`,
+    ))
+  }
   if (lines.length === 1)
-    lines.push('未发现明显 CPU、内存、磁盘、流量或 Ping 异常。')
+    lines.push(tl('未发现明显 CPU、内存、磁盘、流量或 Ping 异常。', 'No significant CPU, memory, disk, traffic, or ping anomalies detected.'))
   return lines
 })
 </script>
@@ -429,7 +471,7 @@ const summaryLines = computed(() => {
       </Button>
       <Button size="sm" class="ml-auto" :disabled="loading || historyLoading" @click="generateSummary">
         <Icon :icon="historyLoading ? 'tabler:loader-2' : 'tabler:sparkles'" width="14" height="14" :class="historyLoading && 'animate-spin'" />
-        {{ historyLoading ? '补全历史中' : '生成摘要' }}
+        {{ historyLoading ? tl('补全历史中', 'Loading History') : tl('生成摘要', 'Generate Summary') }}
       </Button>
     </div>
 
@@ -439,10 +481,10 @@ const summaryLines = computed(() => {
           <template #header>
             <div>
               <div class="font-semibold">
-                周期健康摘要
+                {{ tl('周期健康摘要', 'Periodic Health Summary') }}
               </div>
               <div class="text-xs text-muted-foreground">
-                {{ generatedAt ? `生成于 ${generatedAt}` : '按需生成，避免首页自动拉取全部历史。' }}
+                {{ generatedAt ? tl(`生成于 ${generatedAt}`, `Generated at ${generatedAt}`) : tl('按需生成，避免首页自动拉取全部历史。', 'Generated on demand to avoid fetching full history on the home page.') }}
               </div>
               <div v-if="historyNote" class="mt-1 text-[11px] text-muted-foreground">
                 {{ historyNote }}
@@ -461,7 +503,7 @@ const summaryLines = computed(() => {
         </CardX>
 
         <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          <CardX title="综合异常排行" size="small" class="border-none bg-background/50 md:col-span-2 xl:col-span-3">
+          <CardX :title="tl('综合异常排行', 'Overall Risk Ranking')" size="small" class="border-none bg-background/50 md:col-span-2 xl:col-span-3">
             <div v-if="riskRankNodes.length" class="grid gap-1.5 md:grid-cols-2 xl:grid-cols-3">
               <div v-for="(item, index) in riskRankNodes" :key="item.node.uuid" class="flex min-w-0 items-center gap-2 rounded-md bg-slate-500/5 px-2.5 py-2">
                 <span class="w-5 shrink-0 text-center text-xs font-semibold tabular-nums text-muted-foreground">{{ index + 1 }}</span>
@@ -469,7 +511,7 @@ const summaryLines = computed(() => {
                   <div class="truncate text-sm font-medium">
                     {{ item.node.name }}
                   </div>
-                  <div class="truncate text-[11px] text-muted-foreground" :title="item.reasons.join('、')">
+                  <div class="truncate text-[11px] text-muted-foreground" :title="item.reasons.join(tl('、', ', '))">
                     {{ item.reasons.join(' · ') }}
                   </div>
                 </div>
@@ -477,11 +519,11 @@ const summaryLines = computed(() => {
               </div>
             </div>
             <div v-else class="text-sm text-muted-foreground">
-              {{ generatedAt ? '当前阈值下未发现明显异常' : '生成后显示综合异常排行' }}
+              {{ generatedAt ? tl('当前阈值下未发现明显异常', 'No anomalies detected under current thresholds') : tl('生成后显示综合异常排行', 'Generate summary to view risk ranking') }}
             </div>
           </CardX>
 
-          <CardX title="离线 / 可用性" size="small" class="border-none bg-background/50">
+          <CardX :title="tl('离线 / 可用性', 'Offline / Availability')" size="small" class="border-none bg-background/50">
             <div class="text-2xl font-bold text-destructive">
               {{ offlineNodes.length }}
             </div>
@@ -492,7 +534,7 @@ const summaryLines = computed(() => {
             </div>
           </CardX>
 
-          <CardX title="CPU 峰值排行" size="small" class="border-none bg-background/50">
+          <CardX :title="tl('CPU 峰值排行', 'Peak CPU Ranking')" size="small" class="border-none bg-background/50">
             <div v-if="cpuRankNodes.length" class="space-y-1 text-sm">
               <div v-for="item in cpuRankNodes" :key="item.uuid" class="flex justify-between gap-2">
                 <span class="truncate">{{ item.name }}</span>
@@ -500,11 +542,11 @@ const summaryLines = computed(() => {
               </div>
             </div>
             <div v-else class="text-sm text-muted-foreground">
-              生成后显示 CPU 峰值排行
+              {{ tl('生成后显示 CPU 峰值排行', 'Generate summary to view peak CPU ranking') }}
             </div>
           </CardX>
 
-          <CardX title="内存峰值排行" size="small" class="border-none bg-background/50">
+          <CardX :title="tl('内存峰值排行', 'Peak Memory Ranking')" size="small" class="border-none bg-background/50">
             <div v-if="memoryRankNodes.length" class="space-y-1 text-sm">
               <div v-for="item in memoryRankNodes" :key="item.uuid" class="flex justify-between gap-2">
                 <span class="truncate">{{ item.name }}</span>
@@ -512,25 +554,25 @@ const summaryLines = computed(() => {
               </div>
             </div>
             <div v-else class="text-sm text-muted-foreground">
-              生成后显示内存峰值排行
+              {{ tl('生成后显示内存峰值排行', 'Generate summary to view peak memory ranking') }}
             </div>
           </CardX>
 
-          <CardX :title="diskRankMode === 'growth' ? '磁盘增长最快' : '磁盘占用最高'" size="small" class="border-none bg-background/50">
+          <CardX :title="diskRankMode === 'growth' ? tl('磁盘增长最快', 'Fastest Disk Growth') : tl('磁盘占用最高', 'Highest Disk Usage')" size="small" class="border-none bg-background/50">
             <div v-if="diskRankNodes.length" class="space-y-1 text-sm">
               <div v-for="item in diskRankNodes" :key="item.uuid" class="flex justify-between gap-2">
                 <span class="truncate">{{ item.name }}</span>
                 <span class="tabular-nums" :class="diskRankMode === 'growth' ? 'text-warning' : 'text-muted-foreground'">
-                  {{ diskRankMode === 'growth' ? `${formatBytes(item.diskDailyGrowthBytes)}/天` : `${item.diskUsagePercentage.toFixed(1)}%` }}
+                  {{ diskRankMode === 'growth' ? `${formatBytes(item.diskDailyGrowthBytes)}${tl('/天', '/day')}` : `${item.diskUsagePercentage.toFixed(1)}%` }}
                 </span>
               </div>
             </div>
             <div v-else class="text-sm text-muted-foreground">
-              生成后显示磁盘排行
+              {{ tl('生成后显示磁盘排行', 'Generate summary to view disk ranking') }}
             </div>
           </CardX>
 
-          <CardX title="流量预警" size="small" class="border-none bg-background/50">
+          <CardX :title="tl('流量预警', 'Traffic Warnings')" size="small" class="border-none bg-background/50">
             <div v-if="trafficWarnings.length" class="space-y-1 text-sm">
               <div v-for="item in trafficWarnings.slice(0, HEALTH_LIST_LIMIT)" :key="item.uuid" class="flex justify-between gap-2">
                 <span class="truncate">{{ item.name }}</span>
@@ -538,13 +580,13 @@ const summaryLines = computed(() => {
               </div>
             </div>
             <div v-else class="text-sm text-muted-foreground">
-              暂无流量预警
+              {{ tl('暂无流量预警', 'No traffic warnings') }}
             </div>
           </CardX>
 
-          <CardX title="当前网络速率" size="small" class="border-none bg-background/50">
+          <CardX :title="tl('当前网络速率', 'Live Network Speed')" size="small" class="border-none bg-background/50">
             <div class="mb-2 text-[11px] text-muted-foreground">
-              当前实时上行 + 下行，非周期平均消耗
+              {{ tl('当前实时上行 + 下行，非周期平均消耗', 'Live combined upload + download speed (not periodic average)') }}
             </div>
             <div v-if="fastestCurrentTraffic.length" class="space-y-1 text-sm">
               <div v-for="item in fastestCurrentTraffic" :key="item.node.uuid" class="flex justify-between gap-2">
@@ -553,7 +595,7 @@ const summaryLines = computed(() => {
               </div>
             </div>
             <div v-else class="text-sm text-muted-foreground">
-              暂无在线节点
+              {{ tl('暂无在线节点', 'No online nodes') }}
             </div>
           </CardX>
         </div>

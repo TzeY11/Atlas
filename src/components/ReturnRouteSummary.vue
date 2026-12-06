@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ReturnRouteDisplay } from '@/utils/returnRoutes'
 import { computed } from 'vue'
+import { formatCarrierLabel, tl } from '@/utils/i18n'
 import { RETURN_CARRIER_NAMES } from '@/utils/returnRouteClassification'
 
 // Presentation only: show the full label, never abbreviate, clamp or ellipsize.
@@ -15,8 +16,8 @@ const columns = { unicom: 1, telecom: 2, mobile: 3 }
     <span
       v-for="entry in ordered" :key="entry.carrier"
       :data-return-carrier="entry.carrier" :data-route-status="entry.status"
-      :aria-label="`${RETURN_CARRIER_NAMES[entry.carrier]}线路 ${entry.label}`"
-      :title="`${entry.label} · ${entry.source === 'manual' ? '管理员手动标注' : '管理员可见的当前观测'}，非商业线路认证`"
+      :aria-label="`${formatCarrierLabel(RETURN_CARRIER_NAMES[entry.carrier])}${tl('线路', ' route')} ${entry.label}`"
+      :title="`${entry.label} · ${entry.source === 'manual' ? tl('管理员手动标注', 'Manually labeled by admin') : tl('管理员可见的当前观测', 'Admin-visible observation')}${tl('，非商业线路认证', ' (not a commercial route certification)')}`"
       :style="{ gridColumn: columns[entry.carrier] }"
       class="flex min-w-0 items-start justify-center text-center text-foreground/75"
     >

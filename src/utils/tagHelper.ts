@@ -1,4 +1,5 @@
 import dayjs from 'dayjs'
+import { currentLocale } from '@/utils/i18n'
 
 /** 计费周期类型 */
 export type BillingCycleType = 'monthly' | 'quarterly' | 'semi_annual' | 'annual' | 'biennial' | 'triennial' | 'quinquennial' | 'once' | 'custom'
@@ -140,7 +141,7 @@ export function parseBillingCycleType(billingCycle: number): BillingCycleType {
  * @param lang 语言
  * @returns 显示文本
  */
-export function getBillingCycleText(billingCycle: number, lang: 'zh-CN' | 'en-US' = 'zh-CN'): string {
+export function getBillingCycleText(billingCycle: number, lang: 'zh-CN' | 'en-US' = currentLocale.value): string {
   const type = parseBillingCycleType(billingCycle)
 
   const texts: Record<BillingCycleType, Record<'zh-CN' | 'en-US', string>> = {
@@ -256,7 +257,7 @@ export function getExpireStatusHexColor(status: ExpireStatus): string {
  * @param lang 语言
  * @returns 显示文本
  */
-export function getExpireText(expiredAt: string | number | undefined, lang: 'zh-CN' | 'en-US' = 'zh-CN'): string {
+export function getExpireText(expiredAt: string | number | undefined, lang: 'zh-CN' | 'en-US' = currentLocale.value): string {
   const days = getDaysUntilExpired(expiredAt)
   const status = getExpireStatus(expiredAt)
 
@@ -275,7 +276,7 @@ export function getExpireText(expiredAt: string | number | undefined, lang: 'zh-
   if (lang === 'zh-CN') {
     return `${days} 天`
   }
-  return `${days} days`
+  return days === 1 ? '1 day' : `${days} days`
 }
 
 /**
@@ -347,7 +348,7 @@ export function isFreeNode(node: { price: number, tags?: string }): boolean {
  * @param lang 语言
  * @returns 价格显示文本
  */
-export function formatPrice(price: number, currency: string = '￥', lang: 'zh-CN' | 'en-US' = 'zh-CN'): string {
+export function formatPrice(price: number, currency: string = '￥', lang: 'zh-CN' | 'en-US' = currentLocale.value): string {
   if (price === 0 || isFreePrice(price))
     return lang === 'zh-CN' ? '免费' : 'Free'
   return `${currency}${price}`
@@ -365,7 +366,7 @@ export function formatPriceWithCycle(
   price: number,
   billingCycle: number,
   currency: string = '￥',
-  lang: 'zh-CN' | 'en-US' = 'zh-CN',
+  lang: 'zh-CN' | 'en-US' = currentLocale.value,
 ): string {
   if (isFreePrice(price))
     return formatPrice(price, currency, lang)

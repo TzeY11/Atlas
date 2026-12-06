@@ -23,6 +23,7 @@ import { useAppStore } from '@/stores/app'
 import { useNodesStore } from '@/stores/nodes'
 import { getChartSeriesPalette, getLoadChartPalette } from '@/utils/chartPalette'
 import { formatBytes, formatBytesSplit } from '@/utils/helper'
+import { tl } from '@/utils/i18n'
 import { comparePingTaskOrder, createPingTaskOrderMap, metricTags, normalizeMetricSeriesList } from '@/utils/metricSeries'
 import { fillMissingTimePoints } from '@/utils/recordHelper'
 import { getSharedRpc } from '@/utils/rpc'
@@ -78,7 +79,8 @@ const LOAD_METRIC_KEYS = [
   'ping.loss',
 ] as const
 
-const CUSTOM_VIEW_LABEL = '自定义'
+const REALTIME_VIEW_KEY = 'realtime'
+const CUSTOM_VIEW_KEY = 'custom'
 const PING_METRIC_KEYS = ['ping.latency_ms', 'ping.loss'] as const
 const METRIC_HISTORY_MAX_POINTS = 700
 const REALTIME_METRIC_REFRESH_MS = 30_000
@@ -146,52 +148,49 @@ const chartMargin = { top: 30, right: 24, bottom: 32, left: 56 }
 const chartMarginWithLegend = { top: 30, right: 24, bottom: 52, left: 56 }
 
 // 视图选项
-const presetViews = [
-  { label: '4 小时', hours: 4 },
-  { label: '1 天', hours: 24 },
-  { label: '7 天', hours: 168 },
-  { label: '30 天', hours: 720 },
-]
+const presetViewHours = [4, 24, 168, 720] as const
+
+function formatDurationViewLabel(hours: number): string {
+  return hours % 24 === 0
+    ? tl(`${Math.floor(hours / 24)} 天`, `${Math.floor(hours / 24)}d`)
+    : tl(`${hours} 小时`, `${hours}h`)
+}
 
 // 可用视图列表
 const availableViews = computed(() => {
-  const views: { label: string, hours?: number }[] = [{ label: '实时' }]
+  const views: { key: string, label: string, hours?: number }[] = [
+    { key: REALTIME_VIEW_KEY, label: tl('实时', 'Realtime') },
+  ]
   const maxHours = maxRecordPreserveTime.value
 
-  for (const v of presetViews) {
-    if (maxHours >= v.hours) {
-      views.push({ label: v.label, hours: v.hours })
+  for (const hours of presetViewHours) {
+    if (maxHours >= hours) {
+      views.push({ key: `${hours}h`, label: formatDurationViewLabel(hours), hours })
     }
   }
 
-  const maxPreset = presetViews.at(-1)
-  if (maxPreset && maxHours > maxPreset.hours) {
-    const label = maxHours % 24 === 0
-      ? `${Math.floor(maxHours / 24)} 天`
-      : `${maxHours} 小时`
-    views.push({ label, hours: maxHours })
+  const maxPreset = presetViewHours.at(-1)
+  if (maxPreset && maxHours > maxPreset) {
+    views.push({ key: `${maxHours}h`, label: formatDurationViewLabel(maxHours), hours: maxHours })
   }
-  else if (maxHours > 4 && !presetViews.some(v => v.hours === maxHours)) {
-    const label = maxHours % 24 === 0
-      ? `${Math.floor(maxHours / 24)} 天`
-      : `${maxHours} 小时`
-    views.push({ label, hours: maxHours })
+  else if (maxHours > 4 && !presetViewHours.includes(maxHours as typeof presetViewHours[number])) {
+    views.push({ key: `${maxHours}h`, label: formatDurationViewLabel(maxHours), hours: maxHours })
   }
 
-  views.push({ label: CUSTOM_VIEW_LABEL })
+  views.push({ key: CUSTOM_VIEW_KEY, label: tl('自定义', 'Custom') })
   return views
 })
 
 // 当前选中的视图
-const selectedView = ref<string>('实时')
+const selectedView = ref<string>(REALTIME_VIEW_KEY)
 const customStartInput = ref('')
 const customEndInput = ref('')
 const selectedHours = computed(() => {
-  const view = availableViews.value.find(v => v.label === selectedView.value)
+  const view = availableViews.value.find(v => v.key === selectedView.value)
   return view?.hours
 })
-const isRealtime = computed(() => selectedView.value === '实时')
-const isCustomRange = computed(() => selectedView.value === CUSTOM_VIEW_LABEL)
+const isRealtime = computed(() => selectedView.value === REALTIME_VIEW_KEY)
+const isCustomRange = computed(() => selectedView.value === CUSTOM_VIEW_KEY)
 const customRange = computed<CustomRange | null>(() => {
   if (!customStartInput.value || !customEndInput.value)
     return null
@@ -211,8 +210,8 @@ const customRangeError = computed(() => {
   if (!isCustomRange.value || (!customStartInput.value && !customEndInput.value))
     return ''
   if (!customStartInput.value || !customEndInput.value)
-    return '请选择开始和结束时间'
-  return customRange.value ? '' : '结束时间必须晚于开始时间'
+    return tl('请选择开始和结束时间', 'Please select start and end times')
+  return customRange.value ? '' : tl('结束时间必须晚于开始时间', 'End time must be after start time')
 })
 const effectiveHistoryHours = computed(() => isCustomRange.value ? customRange.value?.hours ?? 4 : selectedHours.value ?? 4)
 
@@ -224,7 +223,18 @@ const availableMetricKeys = shallowRef<Set<string>>(new Set())
 const pingTasks = shallowRef<PingTaskInfo[]>([])
 const loading = ref(false)
 const isInitialLoad = ref(true) // 是否为首次加载（用于控制实时模式下的 NSpin 显示）
-const error = ref<string | null>(null)
+type ErrorState = { kind: 'message', message: string } | { kind: 'fetchFailed' } | { kind: 'invalidCustomRange' }
+const errorState = ref<ErrorState | null>(null)
+const error = computed(() => {
+  const current = errorState.value
+  if (!current)
+    return null
+  if (current.kind === 'message')
+    return current.message
+  if (current.kind === 'invalidCustomRange')
+    return customRangeError.value || tl('请选择有效的自定义时间范围', 'Please select a valid custom time range')
+  return tl('获取数据失败', 'Failed to fetch data')
+})
 let lastRealtimeMetricFetchAt = 0
 
 // 节点信息
@@ -247,17 +257,17 @@ const diskPredictionSummary = computed(() => {
   if (prediction) {
     const days = Math.max(0, Math.ceil(prediction.daysUntilFull))
     return days <= 0
-      ? '预计已满'
-      : `预计 ${days} 天后满`
+      ? tl('预计已满', 'Est. full')
+      : tl(`预计 ${days} 天后满`, `Full in ~${days}d`)
   }
 
   const state = diskPredictionState.value
   if (state.reason === 'no_samples')
-    return '暂无趋势'
+    return tl('暂无趋势', 'No trend')
   if (state.reason === 'insufficient_samples')
-    return '样本不足'
+    return tl('样本不足', 'Few samples')
   if (state.reason === 'insufficient_duration')
-    return '趋势积累中'
+    return tl('趋势积累中', 'Gathering trend')
   return ''
 })
 
@@ -627,7 +637,7 @@ async function fetchRecentData() {
   if (isInitialLoad.value) {
     loading.value = true
   }
-  error.value = null
+  errorState.value = null
 
   try {
     const result = await rpc.getNodeRecentStatus(props.uuid)
@@ -637,7 +647,7 @@ async function fetchRecentData() {
     remoteData.value = records.slice(-maxLength)
   }
   catch (err) {
-    error.value = err instanceof Error ? err.message : '获取数据失败'
+    errorState.value = err instanceof Error ? { kind: 'message', message: err.message } : { kind: 'fetchFailed' }
     remoteData.value = []
   }
   finally {
@@ -654,7 +664,7 @@ async function fetchHistoryData() {
     metricData.value = null
     rawMetricSeries.value = []
     remoteData.value = []
-    error.value = customRangeError.value || '请选择有效的自定义时间范围'
+    errorState.value = { kind: 'invalidCustomRange' }
     return
   }
 
@@ -665,7 +675,7 @@ async function fetchHistoryData() {
     : { hours }
 
   loading.value = true
-  error.value = null
+  errorState.value = null
 
   try {
     const metricHistory = await loadMetricHistoryRecords(metricParams).catch(() => null)
@@ -682,7 +692,7 @@ async function fetchHistoryData() {
     }
   }
   catch (err) {
-    error.value = err instanceof Error ? err.message : '获取数据失败'
+    errorState.value = err instanceof Error ? { kind: 'message', message: err.message } : { kind: 'fetchFailed' }
     remoteData.value = []
     metricData.value = null
     rawMetricSeries.value = []
@@ -786,21 +796,21 @@ function gpuDeviceEntries(): Array<{ index: number, name: string }> {
 }
 
 const trafficChartSeries = computed<MetricChartSeriesData[]>(() => [
-  recordMetricSeries('下载流量', chartColors.quinary, 'bytes', record => record.net_total_down),
-  recordMetricSeries('上传流量', chartColors.quaternary, 'bytes', record => record.net_total_up),
-  recordMetricSeries('周期下载', chartColors.tertiary, 'bytes', record => record.traffic_down, true),
-  recordMetricSeries('周期上传', chartColors.secondary, 'bytes', record => record.traffic_up, true),
+  recordMetricSeries(tl('下载流量', 'Download Traffic'), chartColors.quinary, 'bytes', record => record.net_total_down),
+  recordMetricSeries(tl('上传流量', 'Upload Traffic'), chartColors.quaternary, 'bytes', record => record.net_total_up),
+  recordMetricSeries(tl('周期下载', 'Cycle Download'), chartColors.tertiary, 'bytes', record => record.traffic_down, true),
+  recordMetricSeries(tl('周期上传', 'Cycle Upload'), chartColors.secondary, 'bytes', record => record.traffic_up, true),
 ].filter(seriesHasData))
 
 const gpuMemoryChartSeries = computed<MetricChartSeriesData[]>(() => gpuDeviceEntries().flatMap((device, index) => {
   const used = recordMetricSeries(
-    `${device.name} 已用`,
+    `${device.name} ${tl('已用', 'Used')}`,
     metricSeriesColors[index * 2 % metricSeriesColors.length]!,
     'bytes',
     record => record.gpu_detailed?.[device.index]?.mem_used,
   )
   const total = recordMetricSeries(
-    `${device.name} 总量`,
+    `${device.name} ${tl('总量', 'Total')}`,
     metricSeriesColors[(index * 2 + 1) % metricSeriesColors.length]!,
     'bytes',
     record => record.gpu_detailed?.[device.index]?.mem_total,
@@ -810,10 +820,10 @@ const gpuMemoryChartSeries = computed<MetricChartSeriesData[]>(() => gpuDeviceEn
 }))
 
 const temperatureChartSeries = computed<MetricChartSeriesData[]>(() => {
-  const series = [recordMetricSeries('系统温度', chartColors.secondary, 'temperature', record => record.temp)]
+  const series = [recordMetricSeries(tl('系统温度', 'System Temp'), chartColors.secondary, 'temperature', record => record.temp)]
   if (appStore.gpuChartEnabled) {
     series.push(...gpuDeviceEntries().map((device, index) => recordMetricSeries(
-      `${device.name} 温度`,
+      `${device.name} ${tl('温度', 'Temp')}`,
       metricSeriesColors[index % metricSeriesColors.length]!,
       'temperature',
       record => record.gpu_detailed?.[device.index]?.temperature,
@@ -829,7 +839,7 @@ function pingSeries(metricKey: 'ping.latency_ms' | 'ping.loss'): MetricChartSeri
     .map<MetricChartSeriesData>((series, index) => {
       const tags = metricTags(series)
       const taskId = String(tags.task_id ?? tags.task ?? '')
-      const taskName = pingTaskMap.value.get(taskId)?.name || (taskId ? `任务 ${taskId}` : `Ping ${index + 1}`)
+      const taskName = pingTaskMap.value.get(taskId)?.name || (taskId ? tl(`任务 ${taskId}`, `Task ${taskId}`) : `Ping ${index + 1}`)
       return {
         name: taskName,
         color: metricSeriesColors[index % metricSeriesColors.length]!,
@@ -912,358 +922,374 @@ const baseYAxisConfig = computed(() => ({
 // ==================== 图表配置 ====================
 
 // CPU 图表
-const cpuChartOption = computed(() => ({
-  animation: false,
-  // 全局颜色配置（确保 Tooltip 圆点颜色与线条一致）
-  color: [chartColors.primary, chartColors.secondary],
-  tooltip: {
-    ...baseTooltipConfig.value,
-    formatter: (params: unknown) => {
-      const p = params as Array<{ dataIndex: number, seriesName: string, value: number, color: string }>
-      if (!p.length)
-        return ''
-      const firstParam = p[0]
-      if (!firstParam)
-        return ''
-      const record = chartData.value[firstParam.dataIndex]
-      if (!record)
-        return ''
+const cpuChartOption = computed(() => {
+  const loadSeriesName = tl('负载', 'Load')
+  const loadTooltipLabel = tl('系统负载', 'Load')
+  return {
+    animation: false,
+    // 全局颜色配置（确保 Tooltip 圆点颜色与线条一致）
+    color: [chartColors.primary, chartColors.secondary],
+    tooltip: {
+      ...baseTooltipConfig.value,
+      formatter: (params: unknown) => {
+        const p = params as Array<{ dataIndex: number, seriesName: string, value: number, color: string }>
+        if (!p.length)
+          return ''
+        const firstParam = p[0]
+        if (!firstParam)
+          return ''
+        const record = chartData.value[firstParam.dataIndex]
+        if (!record)
+          return ''
 
-      const timeStr = formatTimeForTooltip(record.time, effectiveHistoryHours.value)
-      let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
-      html += '<div style="display:flex;flex-direction:column;gap:4px">'
+        const timeStr = formatTimeForTooltip(record.time, effectiveHistoryHours.value)
+        let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
+        html += '<div style="display:flex;flex-direction:column;gap:4px">'
 
-      for (const item of p) {
-        const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
-        if (item.seriesName === 'CPU') {
-          html += `<div style="display:flex;align-items:center">${colorDot}<span>CPU</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${item.value?.toFixed(1) ?? '-'}%</span></div>`
+        for (const item of p) {
+          const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
+          if (item.seriesName === 'CPU') {
+            html += `<div style="display:flex;align-items:center">${colorDot}<span>CPU</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${item.value?.toFixed(1) ?? '-'}%</span></div>`
+          }
+          else if (item.seriesName === loadSeriesName) {
+            html += `<div style="display:flex;align-items:center">${colorDot}<span>${loadTooltipLabel}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${item.value?.toFixed(2) ?? '-'}</span></div>`
+          }
         }
-        else if (item.seriesName === '负载') {
-          html += `<div style="display:flex;align-items:center">${colorDot}<span>系统负载</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${item.value?.toFixed(2) ?? '-'}</span></div>`
-        }
-      }
-      html += '</div>'
-      return html
-    },
-  },
-  grid: chartMargin,
-  xAxis: baseXAxisConfig.value,
-  yAxis: [
-    {
-      ...baseYAxisConfig.value,
-      name: 'CPU %',
-      nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
-      min: 0,
-      max: 100,
-      axisLabel: { ...baseYAxisConfig.value.axisLabel, formatter: '{value}%' },
-    },
-    {
-      ...baseYAxisConfig.value,
-      name: '负载',
-      nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 0, 0, 40] },
-      min: 0,
-      splitLine: { show: false },
-    },
-  ],
-  series: [
-    {
-      name: 'CPU',
-      type: 'line',
-      data: chartData.value.map(r => r.cpu),
-
-      showSymbol: false,
-      yAxisIndex: 0,
-      lineStyle: { width: 1.5, color: chartColors.primary, cap: 'round' as const },
-      areaStyle: {
-        color: {
-          type: 'linear',
-          x: 0,
-          y: 0,
-          x2: 0,
-          y2: 1,
-          colorStops: [
-            { offset: 0, color: chartColors.primaryAreaStrong },
-            { offset: 1, color: chartColors.primaryAreaFaint },
-          ],
-        },
+        html += '</div>'
+        return html
       },
     },
-    {
-      name: '负载',
-      type: 'line',
-      data: chartData.value.map(r => r.load),
+    grid: chartMargin,
+    xAxis: baseXAxisConfig.value,
+    yAxis: [
+      {
+        ...baseYAxisConfig.value,
+        name: 'CPU %',
+        nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
+        min: 0,
+        max: 100,
+        axisLabel: { ...baseYAxisConfig.value.axisLabel, formatter: '{value}%' },
+      },
+      {
+        ...baseYAxisConfig.value,
+        name: loadSeriesName,
+        nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 0, 0, 40] },
+        min: 0,
+        splitLine: { show: false },
+      },
+    ],
+    series: [
+      {
+        name: 'CPU',
+        type: 'line',
+        data: chartData.value.map(r => r.cpu),
 
-      showSymbol: false,
-      yAxisIndex: 1,
-      lineStyle: { width: 1.5, color: chartColors.secondary, cap: 'round' as const },
-    },
-  ],
-}))
+        showSymbol: false,
+        yAxisIndex: 0,
+        lineStyle: { width: 1.5, color: chartColors.primary, cap: 'round' as const },
+        areaStyle: {
+          color: {
+            type: 'linear',
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: chartColors.primaryAreaStrong },
+              { offset: 1, color: chartColors.primaryAreaFaint },
+            ],
+          },
+        },
+      },
+      {
+        name: loadSeriesName,
+        type: 'line',
+        data: chartData.value.map(r => r.load),
+
+        showSymbol: false,
+        yAxisIndex: 1,
+        lineStyle: { width: 1.5, color: chartColors.secondary, cap: 'round' as const },
+      },
+    ],
+  }
+})
 
 // 内存图表
-const memoryChartOption = computed(() => ({
-  animation: false,
-  color: [chartColors.primary, chartColors.quinary, chartColors.secondary, chartColors.quaternary],
-  tooltip: {
-    ...baseTooltipConfig.value,
-    formatter: (params: unknown) => {
-      const p = params as Array<{ dataIndex: number, seriesName: string, value: number, color: string }>
-      if (!p.length)
-        return ''
-      const firstParam = p[0]
-      if (!firstParam)
-        return ''
-      const record = chartData.value[firstParam.dataIndex]
-      if (!record)
-        return ''
+const memoryChartOption = computed(() => {
+  const ramTotalName = tl('RAM 总量', 'RAM Total')
+  const swapTotalName = tl('Swap 总量', 'Swap Total')
+  return {
+    animation: false,
+    color: [chartColors.primary, chartColors.quinary, chartColors.secondary, chartColors.quaternary],
+    tooltip: {
+      ...baseTooltipConfig.value,
+      formatter: (params: unknown) => {
+        const p = params as Array<{ dataIndex: number, seriesName: string, value: number, color: string }>
+        if (!p.length)
+          return ''
+        const firstParam = p[0]
+        if (!firstParam)
+          return ''
+        const record = chartData.value[firstParam.dataIndex]
+        if (!record)
+          return ''
 
-      const ramUsed = record.ram ?? 0
-      const ramTotal = record.ram_total ?? nodeInfo.value?.mem_total ?? 0
-      const swapUsed = record.swap ?? 0
-      const swapTotal = record.swap_total ?? nodeInfo.value?.swap_total ?? 0
-      const ramPercent = ramTotal > 0 ? ((ramUsed / ramTotal) * 100).toFixed(1) : '0'
-      const swapPercent = swapTotal > 0 ? ((swapUsed / swapTotal) * 100).toFixed(1) : '0'
+        const ramUsed = record.ram ?? 0
+        const ramTotal = record.ram_total ?? nodeInfo.value?.mem_total ?? 0
+        const swapUsed = record.swap ?? 0
+        const swapTotal = record.swap_total ?? nodeInfo.value?.swap_total ?? 0
+        const ramPercent = ramTotal > 0 ? ((ramUsed / ramTotal) * 100).toFixed(1) : '0'
+        const swapPercent = swapTotal > 0 ? ((swapUsed / swapTotal) * 100).toFixed(1) : '0'
 
-      const timeStr = formatTimeForTooltip(record.time, effectiveHistoryHours.value)
-      let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
-      html += '<div style="display:flex;flex-direction:column;gap:4px">'
+        const timeStr = formatTimeForTooltip(record.time, effectiveHistoryHours.value)
+        let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
+        html += '<div style="display:flex;flex-direction:column;gap:4px">'
 
-      for (const item of p) {
-        const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
-        if (item.seriesName === 'RAM') {
-          html += `<div style="display:flex;align-items:center">${colorDot}<span>RAM</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(ramUsed)} (${ramPercent}%)</span></div>`
+        for (const item of p) {
+          const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
+          if (item.seriesName === 'RAM') {
+            html += `<div style="display:flex;align-items:center">${colorDot}<span>RAM</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(ramUsed)} (${ramPercent}%)</span></div>`
+          }
+          else if (item.seriesName === 'Swap') {
+            html += `<div style="display:flex;align-items:center">${colorDot}<span>Swap</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(swapUsed)} (${swapPercent}%)</span></div>`
+          }
+          else if (item.seriesName === ramTotalName) {
+            html += `<div style="display:flex;align-items:center">${colorDot}<span>${ramTotalName}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(ramTotal)}</span></div>`
+          }
+          else if (item.seriesName === swapTotalName) {
+            html += `<div style="display:flex;align-items:center">${colorDot}<span>${swapTotalName}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(swapTotal)}</span></div>`
+          }
         }
-        else if (item.seriesName === 'Swap') {
-          html += `<div style="display:flex;align-items:center">${colorDot}<span>Swap</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(swapUsed)} (${swapPercent}%)</span></div>`
-        }
-        else if (item.seriesName === 'RAM 总量') {
-          html += `<div style="display:flex;align-items:center">${colorDot}<span>RAM 总量</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(ramTotal)}</span></div>`
-        }
-        else if (item.seriesName === 'Swap 总量') {
-          html += `<div style="display:flex;align-items:center">${colorDot}<span>Swap 总量</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(swapTotal)}</span></div>`
-        }
-      }
-      html += '</div>'
-      return html
-    },
-  },
-  legend: {
-    data: ['RAM', 'RAM 总量', 'Swap', 'Swap 总量'],
-    bottom: 4,
-    itemWidth: 10,
-    itemHeight: 8,
-    textStyle: { fontSize: 10, color: chartThemeColors.value.textSecondary },
-  },
-  grid: chartMarginWithLegend,
-  xAxis: baseXAxisConfig.value,
-  yAxis: {
-    ...baseYAxisConfig.value,
-    name: '内存',
-    nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
-    axisLabel: {
-      ...baseYAxisConfig.value.axisLabel,
-      formatter: (val: number) => formatBytes(val),
-    },
-  },
-  series: [
-    {
-      name: 'RAM',
-      type: 'line',
-      data: chartData.value.map(r => r.ram),
-
-      showSymbol: false,
-      lineStyle: { width: 1.5, color: chartColors.primary, cap: 'round' as const },
-      areaStyle: {
-        color: {
-          type: 'linear',
-          x: 0,
-          y: 0,
-          x2: 0,
-          y2: 1,
-          colorStops: [
-            { offset: 0, color: chartColors.primaryAreaStrong },
-            { offset: 1, color: chartColors.primaryAreaFaint },
-          ],
-        },
+        html += '</div>'
+        return html
       },
     },
-    {
-      name: 'RAM 总量',
-      type: 'line',
-      data: chartData.value.map(r => r.ram_total ?? nodeInfo.value?.mem_total ?? null),
-      showSymbol: false,
-      lineStyle: { width: 1.2, type: 'dashed' as const, color: chartColors.quinary, cap: 'round' as const },
+    legend: {
+      data: ['RAM', ramTotalName, 'Swap', swapTotalName],
+      bottom: 4,
+      itemWidth: 10,
+      itemHeight: 8,
+      textStyle: { fontSize: 10, color: chartThemeColors.value.textSecondary },
     },
-    {
-      name: 'Swap',
-      type: 'line',
-      data: chartData.value.map(r => r.swap),
+    grid: chartMarginWithLegend,
+    xAxis: baseXAxisConfig.value,
+    yAxis: {
+      ...baseYAxisConfig.value,
+      name: tl('内存', 'Memory'),
+      nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
+      axisLabel: {
+        ...baseYAxisConfig.value.axisLabel,
+        formatter: (val: number) => formatBytes(val),
+      },
+    },
+    series: [
+      {
+        name: 'RAM',
+        type: 'line',
+        data: chartData.value.map(r => r.ram),
 
-      showSymbol: false,
-      lineStyle: { width: 1.5, color: chartColors.secondary, cap: 'round' as const },
-    },
-    {
-      name: 'Swap 总量',
-      type: 'line',
-      data: chartData.value.map(r => r.swap_total ?? nodeInfo.value?.swap_total ?? null),
-      showSymbol: false,
-      lineStyle: { width: 1.2, type: 'dashed' as const, color: chartColors.quaternary, cap: 'round' as const },
-    },
-  ],
-}))
+        showSymbol: false,
+        lineStyle: { width: 1.5, color: chartColors.primary, cap: 'round' as const },
+        areaStyle: {
+          color: {
+            type: 'linear',
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: chartColors.primaryAreaStrong },
+              { offset: 1, color: chartColors.primaryAreaFaint },
+            ],
+          },
+        },
+      },
+      {
+        name: ramTotalName,
+        type: 'line',
+        data: chartData.value.map(r => r.ram_total ?? nodeInfo.value?.mem_total ?? null),
+        showSymbol: false,
+        lineStyle: { width: 1.2, type: 'dashed' as const, color: chartColors.quinary, cap: 'round' as const },
+      },
+      {
+        name: 'Swap',
+        type: 'line',
+        data: chartData.value.map(r => r.swap),
+
+        showSymbol: false,
+        lineStyle: { width: 1.5, color: chartColors.secondary, cap: 'round' as const },
+      },
+      {
+        name: swapTotalName,
+        type: 'line',
+        data: chartData.value.map(r => r.swap_total ?? nodeInfo.value?.swap_total ?? null),
+        showSymbol: false,
+        lineStyle: { width: 1.2, type: 'dashed' as const, color: chartColors.quaternary, cap: 'round' as const },
+      },
+    ],
+  }
+})
 
 // 磁盘图表
-const diskChartOption = computed(() => ({
-  animation: false,
-  color: [chartColors.tertiary, chartColors.quinary],
-  tooltip: {
-    ...baseTooltipConfig.value,
-    formatter: (params: unknown) => {
-      const p = params as Array<{ dataIndex: number, seriesName: string, value: number, color: string }>
-      if (!p.length)
-        return ''
-      const firstParam = p[0]
-      if (!firstParam)
-        return ''
-      const record = chartData.value[firstParam.dataIndex]
-      if (!record)
-        return ''
+const diskChartOption = computed(() => {
+  const diskUsedName = tl('磁盘已用', 'Disk Used')
+  const diskTotalName = tl('磁盘总量', 'Disk Total')
+  return {
+    animation: false,
+    color: [chartColors.tertiary, chartColors.quinary],
+    tooltip: {
+      ...baseTooltipConfig.value,
+      formatter: (params: unknown) => {
+        const p = params as Array<{ dataIndex: number, seriesName: string, value: number, color: string }>
+        if (!p.length)
+          return ''
+        const firstParam = p[0]
+        if (!firstParam)
+          return ''
+        const record = chartData.value[firstParam.dataIndex]
+        if (!record)
+          return ''
 
-      const diskUsed = record.disk ?? 0
-      const diskTotal = record.disk_total ?? nodeInfo.value?.disk_total ?? 0
-      const diskPercent = diskTotal > 0 ? ((diskUsed / diskTotal) * 100).toFixed(1) : '0'
+        const diskUsed = record.disk ?? 0
+        const diskTotal = record.disk_total ?? nodeInfo.value?.disk_total ?? 0
+        const diskPercent = diskTotal > 0 ? ((diskUsed / diskTotal) * 100).toFixed(1) : '0'
 
-      const timeStr = formatTimeForTooltip(record.time, effectiveHistoryHours.value)
-      let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
-      html += '<div style="display:flex;flex-direction:column;gap:4px">'
-      for (const item of p) {
-        const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
-        const text = item.seriesName === '磁盘总量' ? formatBytes(diskTotal) : `${formatBytes(diskUsed)} (${diskPercent}%)`
-        html += `<div style="display:flex;align-items:center">${colorDot}<span>${item.seriesName}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${text}</span></div>`
-      }
-      html += '</div>'
-      return html
-    },
-  },
-  legend: {
-    data: ['磁盘已用', '磁盘总量'],
-    bottom: 4,
-    itemWidth: 10,
-    itemHeight: 8,
-    textStyle: { fontSize: 10, color: chartThemeColors.value.textSecondary },
-  },
-  grid: chartMarginWithLegend,
-  xAxis: baseXAxisConfig.value,
-  yAxis: {
-    ...baseYAxisConfig.value,
-    name: '磁盘',
-    nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
-    axisLabel: {
-      ...baseYAxisConfig.value.axisLabel,
-      formatter: (val: number) => formatBytes(val),
-    },
-  },
-  series: [
-    {
-      name: '磁盘已用',
-      type: 'line',
-      data: chartData.value.map(r => r.disk),
-
-      showSymbol: false,
-      lineStyle: { width: 1.5, color: chartColors.tertiary, cap: 'round' as const },
-      areaStyle: {
-        color: {
-          type: 'linear',
-          x: 0,
-          y: 0,
-          x2: 0,
-          y2: 1,
-          colorStops: [
-            { offset: 0, color: chartColors.tertiaryAreaStrong },
-            { offset: 1, color: chartColors.tertiaryAreaFaint },
-          ],
-        },
+        const timeStr = formatTimeForTooltip(record.time, effectiveHistoryHours.value)
+        let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
+        html += '<div style="display:flex;flex-direction:column;gap:4px">'
+        for (const item of p) {
+          const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
+          const text = item.seriesName === diskTotalName ? formatBytes(diskTotal) : `${formatBytes(diskUsed)} (${diskPercent}%)`
+          html += `<div style="display:flex;align-items:center">${colorDot}<span>${item.seriesName}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${text}</span></div>`
+        }
+        html += '</div>'
+        return html
       },
     },
-    {
-      name: '磁盘总量',
-      type: 'line',
-      data: chartData.value.map(r => r.disk_total ?? nodeInfo.value?.disk_total ?? null),
-      showSymbol: false,
-      lineStyle: { width: 1.2, type: 'dashed' as const, color: chartColors.quinary, cap: 'round' as const },
+    legend: {
+      data: [diskUsedName, diskTotalName],
+      bottom: 4,
+      itemWidth: 10,
+      itemHeight: 8,
+      textStyle: { fontSize: 10, color: chartThemeColors.value.textSecondary },
     },
-  ],
-}))
+    grid: chartMarginWithLegend,
+    xAxis: baseXAxisConfig.value,
+    yAxis: {
+      ...baseYAxisConfig.value,
+      name: tl('磁盘', 'Disk'),
+      nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
+      axisLabel: {
+        ...baseYAxisConfig.value.axisLabel,
+        formatter: (val: number) => formatBytes(val),
+      },
+    },
+    series: [
+      {
+        name: diskUsedName,
+        type: 'line',
+        data: chartData.value.map(r => r.disk),
+
+        showSymbol: false,
+        lineStyle: { width: 1.5, color: chartColors.tertiary, cap: 'round' as const },
+        areaStyle: {
+          color: {
+            type: 'linear',
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: chartColors.tertiaryAreaStrong },
+              { offset: 1, color: chartColors.tertiaryAreaFaint },
+            ],
+          },
+        },
+      },
+      {
+        name: diskTotalName,
+        type: 'line',
+        data: chartData.value.map(r => r.disk_total ?? nodeInfo.value?.disk_total ?? null),
+        showSymbol: false,
+        lineStyle: { width: 1.2, type: 'dashed' as const, color: chartColors.quinary, cap: 'round' as const },
+      },
+    ],
+  }
+})
 
 // 网络图表
-const networkChartOption = computed(() => ({
-  animation: false,
-  color: [chartColors.quinary, chartColors.quaternary],
-  tooltip: {
-    ...baseTooltipConfig.value,
-    formatter: (params: unknown) => {
-      const p = params as Array<{ dataIndex: number, seriesName: string, value: number, color: string }>
-      if (!p.length)
-        return ''
-      const firstParam = p[0]
-      if (!firstParam)
-        return ''
-      const record = chartData.value[firstParam.dataIndex]
-      if (!record)
-        return ''
+const networkChartOption = computed(() => {
+  const downloadName = tl('下载', 'Download')
+  const uploadName = tl('上传', 'Upload')
+  return {
+    animation: false,
+    color: [chartColors.quinary, chartColors.quaternary],
+    tooltip: {
+      ...baseTooltipConfig.value,
+      formatter: (params: unknown) => {
+        const p = params as Array<{ dataIndex: number, seriesName: string, value: number, color: string }>
+        if (!p.length)
+          return ''
+        const firstParam = p[0]
+        if (!firstParam)
+          return ''
+        const record = chartData.value[firstParam.dataIndex]
+        if (!record)
+          return ''
 
-      const timeStr = formatTimeForTooltip(record.time, effectiveHistoryHours.value)
-      let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
-      html += '<div style="display:flex;flex-direction:column;gap:4px">'
+        const timeStr = formatTimeForTooltip(record.time, effectiveHistoryHours.value)
+        let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
+        html += '<div style="display:flex;flex-direction:column;gap:4px">'
 
-      for (const item of p) {
-        const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
-        const label = item.seriesName === '下载' ? '↓ 下载' : '↑ 上传'
-        html += `<div style="display:flex;align-items:center">${colorDot}<span>${label}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(item.value)}/s</span></div>`
-      }
-      html += '</div>'
-      return html
+        for (const item of p) {
+          const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
+          const label = item.seriesName === downloadName ? `↓ ${downloadName}` : `↑ ${uploadName}`
+          html += `<div style="display:flex;align-items:center">${colorDot}<span>${label}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${formatBytes(item.value)}/s</span></div>`
+        }
+        html += '</div>'
+        return html
+      },
     },
-  },
-  legend: {
-    data: ['下载', '上传'],
-    bottom: 4,
-    itemWidth: 12,
-    itemHeight: 12,
-    itemGap: 20,
-    icon: 'roundRect',
-    textStyle: { fontSize: 11, color: chartThemeColors.value.textSecondary },
-  },
-  grid: chartMarginWithLegend,
-  xAxis: baseXAxisConfig.value,
-  yAxis: {
-    ...baseYAxisConfig.value,
-    name: '速度',
-    nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
-    axisLabel: {
-      ...baseYAxisConfig.value.axisLabel,
-      formatter: (val: number) => formatBytes(val),
+    legend: {
+      data: [downloadName, uploadName],
+      bottom: 4,
+      itemWidth: 12,
+      itemHeight: 12,
+      itemGap: 20,
+      icon: 'roundRect',
+      textStyle: { fontSize: 11, color: chartThemeColors.value.textSecondary },
     },
-  },
-  series: [
-    {
-      name: '下载',
-      type: 'line',
-      data: chartData.value.map(r => r.net_in ?? 0),
+    grid: chartMarginWithLegend,
+    xAxis: baseXAxisConfig.value,
+    yAxis: {
+      ...baseYAxisConfig.value,
+      name: tl('速度', 'Speed'),
+      nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
+      axisLabel: {
+        ...baseYAxisConfig.value.axisLabel,
+        formatter: (val: number) => formatBytes(val),
+      },
+    },
+    series: [
+      {
+        name: downloadName,
+        type: 'line',
+        data: chartData.value.map(r => r.net_in ?? 0),
 
-      showSymbol: false,
-      lineStyle: { width: 1.5, color: chartColors.quinary, cap: 'round' as const },
-    },
-    {
-      name: '上传',
-      type: 'line',
-      data: chartData.value.map(r => r.net_out ?? 0),
+        showSymbol: false,
+        lineStyle: { width: 1.5, color: chartColors.quinary, cap: 'round' as const },
+      },
+      {
+        name: uploadName,
+        type: 'line',
+        data: chartData.value.map(r => r.net_out ?? 0),
 
-      showSymbol: false,
-      lineStyle: { width: 1.5, color: chartColors.quaternary, cap: 'round' as const },
-    },
-  ],
-}))
+        showSymbol: false,
+        lineStyle: { width: 1.5, color: chartColors.quaternary, cap: 'round' as const },
+      },
+    ],
+  }
+})
 
 const gpuDeviceUsageEChartSeries = computed(() => gpuDeviceEntries().map((device, index) => ({
   name: device.name,
@@ -1279,84 +1305,89 @@ const gpuDeviceUsageEChartSeries = computed(() => gpuDeviceEntries().map((device
 })).filter(series => series.data.some(value => value !== null)))
 
 // GPU 图表
-const gpuChartOption = computed(() => ({
-  animation: false,
-  color: [chartColors.senary, chartColors.quaternary],
-  tooltip: {
-    ...baseTooltipConfig.value,
-    formatter: (params: unknown) => {
-      const p = params as Array<{ dataIndex: number, seriesName: string, value: number, color: string }>
-      if (!p.length)
-        return ''
-      const firstParam = p[0]
-      if (!firstParam)
-        return ''
-      const record = chartData.value[firstParam.dataIndex]
-      if (!record)
-        return ''
+const gpuChartOption = computed(() => {
+  const gpuUsageName = tl('GPU 使用率', 'GPU Usage')
+  const gpuMemoryName = tl('显存使用率', 'VRAM Usage')
+  const tempUnit = tl('℃', '°C')
+  return {
+    animation: false,
+    color: [chartColors.senary, chartColors.quaternary],
+    tooltip: {
+      ...baseTooltipConfig.value,
+      formatter: (params: unknown) => {
+        const p = params as Array<{ dataIndex: number, seriesName: string, value: number, color: string }>
+        if (!p.length)
+          return ''
+        const firstParam = p[0]
+        if (!firstParam)
+          return ''
+        const record = chartData.value[firstParam.dataIndex]
+        if (!record)
+          return ''
 
-      const timeStr = formatTimeForTooltip(record.time, effectiveHistoryHours.value)
-      let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
-      html += '<div style="display:flex;flex-direction:column;gap:4px">'
+        const timeStr = formatTimeForTooltip(record.time, effectiveHistoryHours.value)
+        let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
+        html += '<div style="display:flex;flex-direction:column;gap:4px">'
 
-      for (const item of p) {
-        const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
-        html += `<div style="display:flex;align-items:center">${colorDot}<span>${item.seriesName}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${item.value?.toFixed(1) ?? '-'}%</span></div>`
-      }
-
-      if (record.gpu_detailed) {
-        html += `<div style="margin-top:4px;padding-top:4px;border-top:1px solid ${chartThemeColors.value.splitLineColor}">`
-        for (const detail of Object.values(record.gpu_detailed)) {
-          const name = detail.device_name || (detail.device_index === undefined ? 'GPU' : `GPU ${detail.device_index}`)
-          const usage = detail.usage == null ? '-' : `${detail.usage.toFixed(1)}%`
-          const memory = detail.memory == null ? '-' : `${detail.memory.toFixed(1)}%`
-          const temp = detail.temperature == null ? '' : ` · ${Math.round(detail.temperature)}℃`
-          html += `<div style="display:flex;align-items:center;gap:8px;color:${chartThemeColors.value.textSecondary}"><span>${name}</span><span style="margin-left:auto">${usage} / ${memory}${temp}</span></div>`
+        for (const item of p) {
+          const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${item.color};margin-right:8px;flex-shrink:0"></span>`
+          html += `<div style="display:flex;align-items:center">${colorDot}<span>${item.seriesName}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${item.value?.toFixed(1) ?? '-'}%</span></div>`
         }
-        html += '</div>'
-      }
 
-      html += '</div>'
-      return html
+        if (record.gpu_detailed) {
+          html += `<div style="margin-top:4px;padding-top:4px;border-top:1px solid ${chartThemeColors.value.splitLineColor}">`
+          for (const detail of Object.values(record.gpu_detailed)) {
+            const name = detail.device_name || (detail.device_index === undefined ? 'GPU' : `GPU ${detail.device_index}`)
+            const usage = detail.usage == null ? '-' : `${detail.usage.toFixed(1)}%`
+            const memory = detail.memory == null ? '-' : `${detail.memory.toFixed(1)}%`
+            const temp = detail.temperature == null ? '' : ` · ${Math.round(detail.temperature)}${tempUnit}`
+            html += `<div style="display:flex;align-items:center;gap:8px;color:${chartThemeColors.value.textSecondary}"><span>${name}</span><span style="margin-left:auto">${usage} / ${memory}${temp}</span></div>`
+          }
+          html += '</div>'
+        }
+
+        html += '</div>'
+        return html
+      },
     },
-  },
-  legend: {
-    data: ['GPU 使用率', '显存使用率', ...gpuDeviceUsageEChartSeries.value.map(series => series.name)],
-    bottom: 4,
-    itemWidth: 12,
-    itemHeight: 12,
-    itemGap: 20,
-    icon: 'roundRect',
-    textStyle: { fontSize: 11, color: chartThemeColors.value.textSecondary },
-  },
-  grid: chartMarginWithLegend,
-  xAxis: baseXAxisConfig.value,
-  yAxis: {
-    ...baseYAxisConfig.value,
-    name: 'GPU %',
-    nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
-    min: 0,
-    max: 100,
-    axisLabel: { ...baseYAxisConfig.value.axisLabel, formatter: '{value}%' },
-  },
-  series: [
-    {
-      name: 'GPU 使用率',
-      type: 'line',
-      data: chartData.value.map(r => r.gpu_usage ?? r.gpu),
-      showSymbol: false,
-      lineStyle: { width: 1.5, color: chartColors.senary, cap: 'round' as const },
+    legend: {
+      data: [gpuUsageName, gpuMemoryName, ...gpuDeviceUsageEChartSeries.value.map(series => series.name)],
+      bottom: 4,
+      itemWidth: 12,
+      itemHeight: 12,
+      itemGap: 20,
+      icon: 'roundRect',
+      textStyle: { fontSize: 11, color: chartThemeColors.value.textSecondary },
     },
-    {
-      name: '显存使用率',
-      type: 'line',
-      data: chartData.value.map(r => r.gpu_memory),
-      showSymbol: false,
-      lineStyle: { width: 1.5, color: chartColors.quaternary, cap: 'round' as const },
+    grid: chartMarginWithLegend,
+    xAxis: baseXAxisConfig.value,
+    yAxis: {
+      ...baseYAxisConfig.value,
+      name: 'GPU %',
+      nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
+      min: 0,
+      max: 100,
+      axisLabel: { ...baseYAxisConfig.value.axisLabel, formatter: '{value}%' },
     },
-    ...gpuDeviceUsageEChartSeries.value,
-  ],
-}))
+    series: [
+      {
+        name: gpuUsageName,
+        type: 'line',
+        data: chartData.value.map(r => r.gpu_usage ?? r.gpu),
+        showSymbol: false,
+        lineStyle: { width: 1.5, color: chartColors.senary, cap: 'round' as const },
+      },
+      {
+        name: gpuMemoryName,
+        type: 'line',
+        data: chartData.value.map(r => r.gpu_memory),
+        showSymbol: false,
+        lineStyle: { width: 1.5, color: chartColors.quaternary, cap: 'round' as const },
+      },
+      ...gpuDeviceUsageEChartSeries.value,
+    ],
+  }
+})
 
 const chartDashboardCards = computed(() => appStore.chartDashboardTemplate.cards)
 
@@ -1434,7 +1465,7 @@ const connectionsChartOption = computed(() => ({
   xAxis: baseXAxisConfig.value,
   yAxis: {
     ...baseYAxisConfig.value,
-    name: '连接数',
+    name: tl('连接数', 'Connections'),
     nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
     min: 0,
     axisLabel: {
@@ -1463,69 +1494,72 @@ const connectionsChartOption = computed(() => ({
 }))
 
 // 进程数图表
-const processChartOption = computed(() => ({
-  animation: false,
-  color: [chartColors.quaternary],
-  tooltip: {
-    ...baseTooltipConfig.value,
-    formatter: (params: unknown) => {
-      const p = params as Array<{ dataIndex: number, value: number, color: string }>
-      if (!p.length)
-        return ''
-      const firstParam = p[0]
-      if (!firstParam)
-        return ''
-      const record = chartData.value[firstParam.dataIndex]
-      if (!record)
-        return ''
+const processChartOption = computed(() => {
+  const processName = tl('进程数', 'Processes')
+  return {
+    animation: false,
+    color: [chartColors.quaternary],
+    tooltip: {
+      ...baseTooltipConfig.value,
+      formatter: (params: unknown) => {
+        const p = params as Array<{ dataIndex: number, value: number, color: string }>
+        if (!p.length)
+          return ''
+        const firstParam = p[0]
+        if (!firstParam)
+          return ''
+        const record = chartData.value[firstParam.dataIndex]
+        if (!record)
+          return ''
 
-      const timeStr = formatTimeForTooltip(record.time, effectiveHistoryHours.value)
-      const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${firstParam.color};margin-right:8px;flex-shrink:0"></span>`
-      const displayValue = firstParam.value != null ? Math.round(firstParam.value) : '-'
+        const timeStr = formatTimeForTooltip(record.time, effectiveHistoryHours.value)
+        const colorDot = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${firstParam.color};margin-right:8px;flex-shrink:0"></span>`
+        const displayValue = firstParam.value != null ? Math.round(firstParam.value) : '-'
 
-      let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
-      html += '<div style="display:flex;flex-direction:column;gap:4px">'
-      html += `<div style="display:flex;align-items:center">${colorDot}<span>进程数</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${displayValue}</span></div>`
-      html += '</div>'
-      return html
-    },
-  },
-  grid: chartMargin,
-  xAxis: baseXAxisConfig.value,
-  yAxis: {
-    ...baseYAxisConfig.value,
-    name: '进程',
-    nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
-    min: 0,
-    axisLabel: {
-      ...baseYAxisConfig.value.axisLabel,
-      formatter: (val: number) => Math.round(val).toString(),
-    },
-  },
-  series: [
-    {
-      name: '进程数',
-      type: 'line',
-      data: chartData.value.map(r => r.process ?? 0),
-
-      showSymbol: false,
-      lineStyle: { width: 1.5, color: chartColors.quaternary, cap: 'round' as const },
-      areaStyle: {
-        color: {
-          type: 'linear',
-          x: 0,
-          y: 0,
-          x2: 0,
-          y2: 1,
-          colorStops: [
-            { offset: 0, color: 'rgba(167, 139, 250, 0.25)' },
-            { offset: 1, color: 'rgba(167, 139, 250, 0.02)' },
-          ],
-        },
+        let html = `<div style="font-weight:600;margin-bottom:6px;color:${chartThemeColors.value.textSecondary}">${timeStr}</div>`
+        html += '<div style="display:flex;flex-direction:column;gap:4px">'
+        html += `<div style="display:flex;align-items:center">${colorDot}<span>${processName}</span><span style="margin-left:auto;font-weight:600;margin-left:16px">${displayValue}</span></div>`
+        html += '</div>'
+        return html
       },
     },
-  ],
-}))
+    grid: chartMargin,
+    xAxis: baseXAxisConfig.value,
+    yAxis: {
+      ...baseYAxisConfig.value,
+      name: tl('进程', 'Processes'),
+      nameTextStyle: { color: chartThemeColors.value.textSecondary, padding: [0, 40, 0, 0] },
+      min: 0,
+      axisLabel: {
+        ...baseYAxisConfig.value.axisLabel,
+        formatter: (val: number) => Math.round(val).toString(),
+      },
+    },
+    series: [
+      {
+        name: processName,
+        type: 'line',
+        data: chartData.value.map(r => r.process ?? 0),
+
+        showSymbol: false,
+        lineStyle: { width: 1.5, color: chartColors.quaternary, cap: 'round' as const },
+        areaStyle: {
+          color: {
+            type: 'linear',
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: 'rgba(167, 139, 250, 0.25)' },
+              { offset: 1, color: 'rgba(167, 139, 250, 0.02)' },
+            ],
+          },
+        },
+      },
+    ],
+  }
+})
 
 // ==================== 实时更新 ====================
 
@@ -1583,7 +1617,7 @@ onMounted(() => {
       <Tabs v-model="selectedView" class="w-full items-center">
         <TabsList class="h-8 bg-background/50 backdrop-blur-xl pointer-events-auto rounded-md" data-load-chart-range>
           <TabsTrigger
-            v-for="view in availableViews" :key="view.label" :value="view.label"
+            v-for="view in availableViews" :key="view.key" :value="view.key"
             class="h-6.5 text-xs border-none data-[state=active]:text-green-600 shadow-none rounded-sm"
           >
             {{ view.label }}
@@ -1596,13 +1630,13 @@ onMounted(() => {
           <Input
             v-model="customStartInput"
             type="datetime-local"
-            aria-label="负载图开始时间"
+            :aria-label="tl('负载图开始时间', 'Load chart start time')"
             class="h-8 bg-background/50 text-xs"
           />
           <Input
             v-model="customEndInput"
             type="datetime-local"
-            aria-label="负载图结束时间"
+            :aria-label="tl('负载图结束时间', 'Load chart end time')"
             class="h-8 bg-background/50 text-xs"
           />
           <Button
@@ -1613,7 +1647,7 @@ onMounted(() => {
             class="h-8 text-xs"
             @click="fetchData"
           >
-            应用
+            {{ tl('应用', 'Apply') }}
           </Button>
         </div>
         <div v-if="customRangeError" class="text-[11px] text-orange-500">
@@ -1628,7 +1662,7 @@ onMounted(() => {
         {{ error }}
       </div>
       <div v-else-if="chartData.length === 0 && !loading" class="py-8">
-        <Empty description="暂无负载数据" />
+        <Empty :description="tl('暂无负载数据', 'No load data')" />
       </div>
 
       <!-- 图表网格 -->
@@ -1636,7 +1670,7 @@ onMounted(() => {
         <!-- CPU 卡片 -->
         <CardX v-if="isChartCardEnabled('cpu')" size="small" class="bg-background/50 border-none hover:bg-background transition-all rounded-md" data-load-chart-card="cpu" :style="getChartCardStyle('cpu')">
           <template #header>
-            <MetricChartHeader title="CPU 与负载" icon="tabler:cpu" tone="rose">
+            <MetricChartHeader :title="tl('CPU 与负载', 'CPU & Load')" icon="tabler:cpu" tone="rose">
               <div v-if="latestStatus?.cpu != null" class="text-xs flex gap-0.5 items-baseline">
                 <span data-latest-cpu>{{ latestStatus.cpu.toFixed(1) }}</span>
                 <span>%</span>
@@ -1652,7 +1686,7 @@ onMounted(() => {
         <!-- 内存卡片 -->
         <CardX v-if="isChartCardEnabled('memory')" size="small" class="bg-background/50 border-none hover:bg-background transition-all rounded-md" :style="getChartCardStyle('memory')">
           <template #header>
-            <MetricChartHeader title="内存与 Swap" icon="tabler:database" tone="violet">
+            <MetricChartHeader :title="tl('内存与 Swap', 'Memory & Swap')" icon="tabler:database" tone="violet">
               <div class="text-xs flex gap-1 items-baseline">
                 <template v-if="latestStatus?.ram != null">
                   <span>{{ formatBytesSplit(latestStatus.ram).value }}</span>
@@ -1677,7 +1711,7 @@ onMounted(() => {
         <!-- 磁盘卡片 -->
         <CardX v-if="isChartCardEnabled('disk')" size="small" class="bg-background/50 border-none hover:bg-background transition-all rounded-md" :style="getChartCardStyle('disk')">
           <template #header>
-            <MetricChartHeader title="磁盘" icon="tabler:device-floppy" tone="emerald" :subtitle="diskPredictionSummary">
+            <MetricChartHeader :title="tl('磁盘', 'Disk')" icon="tabler:device-floppy" tone="emerald" :subtitle="diskPredictionSummary">
               <div class="text-xs flex gap-1 items-baseline shrink-0">
                 <template v-if="latestStatus?.disk != null">
                   <span>{{ formatBytesSplit(latestStatus.disk).value }}</span>
@@ -1701,7 +1735,7 @@ onMounted(() => {
         <!-- 网络卡片 -->
         <CardX v-if="isChartCardEnabled('network')" size="small" class="bg-background/50 border-none hover:bg-background transition-all rounded-md" :style="getChartCardStyle('network')">
           <template #header>
-            <MetricChartHeader title="实时网络" icon="tabler:network" tone="sky">
+            <MetricChartHeader :title="tl('实时网络', 'Network')" icon="tabler:network" tone="sky">
               <div class="text-xs flex gap-2 items-baseline">
                 <span class="flex flex-row items-center justify-center gap-0.5">
                   <Icon icon="tabler:chevron-up" width="12" height="12" />
@@ -1729,7 +1763,7 @@ onMounted(() => {
 
         <MetricSeriesChartCard
           v-if="isChartCardEnabled('traffic')"
-          title="流量记录"
+          :title="tl('流量记录', 'Traffic')"
           icon="tabler:arrows-transfer-up-down"
           tone="sky"
           :series="trafficChartSeries"
@@ -1739,7 +1773,7 @@ onMounted(() => {
         <!-- GPU 卡片 -->
         <CardX v-if="isChartCardEnabled('gpu')" size="small" class="bg-background/50 border-none hover:bg-background transition-all rounded-md" :style="getChartCardStyle('gpu')">
           <template #header>
-            <MetricChartHeader title="GPU 利用率" icon="tabler:device-desktop-analytics" tone="cyan" :subtitle="getGpuDeviceNames(latestStatus)">
+            <MetricChartHeader :title="tl('GPU 利用率', 'GPU Usage')" icon="tabler:device-desktop-analytics" tone="cyan" :subtitle="getGpuDeviceNames(latestStatus)">
               <div class="text-xs flex gap-1 items-baseline shrink-0">
                 <template v-if="latestStatus?.gpu_usage != null || latestStatus?.gpu != null">
                   <span>{{ (latestStatus.gpu_usage ?? latestStatus.gpu ?? 0).toFixed(1) }}</span>
@@ -1756,7 +1790,7 @@ onMounted(() => {
 
         <MetricSeriesChartCard
           v-if="isChartCardEnabled('gpuMemory')"
-          title="GPU 显存"
+          :title="tl('GPU 显存', 'GPU Memory')"
           icon="tabler:stack-2"
           tone="violet"
           :series="gpuMemoryChartSeries"
@@ -1765,7 +1799,7 @@ onMounted(() => {
 
         <MetricSeriesChartCard
           v-if="isChartCardEnabled('temperature')"
-          title="温度"
+          :title="tl('温度', 'Temperature')"
           icon="tabler:temperature"
           tone="orange"
           :series="temperatureChartSeries"
@@ -1775,7 +1809,7 @@ onMounted(() => {
         <!-- 连接数卡片 -->
         <CardX v-if="appStore.connectionCountsVisible && isChartCardEnabled('connections')" size="small" class="bg-background/50 border-none hover:bg-background transition-all rounded-md" :style="getChartCardStyle('connections')">
           <template #header>
-            <MetricChartHeader title="网络连接" icon="tabler:binary-tree" tone="amber">
+            <MetricChartHeader :title="tl('网络连接', 'Connections')" icon="tabler:binary-tree" tone="amber">
               <div class="text-xs flex gap-1 items-baseline">
                 <span v-if="appStore.showTcpConnections">TCP: {{ latestStatus?.connections ?? '-' }}</span>
                 <span v-if="appStore.showTcpConnections && appStore.showUdpConnections">·</span>
@@ -1791,7 +1825,7 @@ onMounted(() => {
         <!-- 进程卡片 -->
         <CardX v-if="isChartCardEnabled('process')" size="small" class="bg-background/50 border-none hover:bg-background transition-all rounded-md" :style="getChartCardStyle('process')">
           <template #header>
-            <MetricChartHeader title="进程" icon="tabler:activity" tone="slate">
+            <MetricChartHeader :title="tl('进程', 'Processes')" icon="tabler:activity" tone="slate">
               <span class="text-xs">
                 {{ latestStatus?.process ?? '-' }}
               </span>
@@ -1804,7 +1838,7 @@ onMounted(() => {
 
         <MetricSeriesChartCard
           v-if="isChartCardEnabled('ping')"
-          title="Ping 延迟"
+          :title="tl('Ping 延迟', 'Ping Latency')"
           icon="tabler:radar"
           tone="cyan"
           :series="pingChartSeries"
@@ -1813,7 +1847,7 @@ onMounted(() => {
 
         <MetricSeriesChartCard
           v-if="isChartCardEnabled('pingLoss')"
-          title="Ping 丢包"
+          :title="tl('Ping 丢包', 'Ping Packet Loss')"
           icon="tabler:cloud-exclamation"
           tone="rose"
           :series="pingLossChartSeries"

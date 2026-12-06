@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Icon } from '@iconify/vue'
 import { onMounted, onUnmounted, ref } from 'vue'
+import { tl } from '@/utils/i18n'
 
 interface Props {
   visibilityHeight?: number
@@ -47,7 +48,7 @@ onUnmounted(() => {
     <button
       v-show="show"
       class="fixed bottom-16 right-3 z-[60] flex size-9 items-center justify-center rounded-full border bg-background/80 text-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-accent md:bottom-8 md:right-8 md:size-10"
-      aria-label="返回顶部"
+      :aria-label="tl('返回顶部', 'Back to top')"
       @click="scrollToTop"
     >
       <Icon icon="tabler:arrow-up" :width="18" :height="18" />

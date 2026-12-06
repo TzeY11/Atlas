@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Toaster } from '@/components/ui/sonner'
 import { useVisitorPageAudit } from '@/composables/useVisitorAudit'
 import { useAppStore } from '@/stores/app'
+import { tl } from '@/utils/i18n'
 import { destroyInitManager, initApp, retryInitApp } from '@/utils/init'
 import Background from './components/Background.vue'
 import Footer from './components/Footer.vue'
@@ -27,13 +28,13 @@ async function retryConnection(): Promise<void> {
   try {
     const recovered = await retryInitApp()
     if (recovered)
-      window.$message?.success('连接已恢复。')
+      window.$message?.success(tl('连接已恢复。', 'Connection restored.'))
     else
-      window.$message?.error('仍无法连接服务器，请稍后再试。')
+      window.$message?.error(tl('仍无法连接服务器，请稍后再试。', 'Still unable to reach the server. Please try again later.'))
   }
   catch (error) {
     console.error('[App] Connection retry failed:', error)
-    window.$message?.error('重试失败，请稍后再试。')
+    window.$message?.error(tl('重试失败，请稍后再试。', 'Retry failed. Please try again later.'))
   }
   finally {
     isRetryingConnection.value = false
@@ -80,12 +81,12 @@ onUnmounted(() => {
           <div v-if="appStore.connectionError" class="relative z-10 mx-auto max-w-[1720px] px-4 pt-4">
             <Alert variant="destructive" class="!pr-28 border-none bg-destructive/10 backdrop-blur-xs rounded-md">
               <Icon icon="tabler:plug-connected-x" />
-              <AlertTitle>RPC 服务错误</AlertTitle>
-              <AlertDescription>连接服务器失败，请检查网络后重试。</AlertDescription>
+              <AlertTitle>{{ tl('RPC 服务错误', 'RPC Service Error') }}</AlertTitle>
+              <AlertDescription>{{ tl('连接服务器失败，请检查网络后重试。', 'Failed to connect to the server. Please check your network and retry.') }}</AlertDescription>
               <AlertAction class="top-1/2 -translate-y-1/2">
                 <Button size="sm" variant="outline" :disabled="isRetryingConnection" @click="retryConnection">
                   <Icon :icon="isRetryingConnection ? 'tabler:loader-2' : 'tabler:refresh'" :class="isRetryingConnection && 'animate-spin'" />
-                  {{ isRetryingConnection ? '重试中' : '重试' }}
+                  {{ isRetryingConnection ? tl('重试中', 'Retrying') : tl('重试', 'Retry') }}
                 </Button>
               </AlertAction>
             </Alert>

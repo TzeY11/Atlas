@@ -1,6 +1,7 @@
 import type { ExchangeRates, ExchangeRateSource } from '@/utils/financeHelper'
 import { requestManager } from '@/services/request.service'
 import { SUPPORTED_CURRENCIES } from '@/utils/financeHelper'
+import { tl } from '@/utils/i18n'
 
 export interface RateResult {
   rates: ExchangeRates
@@ -59,7 +60,7 @@ function cached(): Quote | null {
   const legacy = read('komari_finance_exchange_rates_cny_v1') as { rates?: unknown, fetchedAt?: number, base?: string } | null
   const oldRates = ratesFrom(legacy?.rates)
   return legacy?.base === 'CNY' && oldRates && Number.isFinite(legacy.fetchedAt) && legacy.fetchedAt! <= now
-    ? { rates: oldRates, fetchedAt: legacy.fetchedAt!, updatedAt: legacy.fetchedAt!, expiresAt: 0, provider: '旧缓存（来源时间未验证）' }
+    ? { rates: oldRates, fetchedAt: legacy.fetchedAt!, updatedAt: legacy.fetchedAt!, expiresAt: 0, provider: tl('旧缓存（来源时间未验证）', 'Legacy cache (source timestamp unverified)') }
     : null
 }
 
@@ -96,7 +97,7 @@ export async function getSummaryExchangeRates(required: string[] = SUPPORTED_CUR
   if (codes.some(code => !ISO_CURRENCY.test(code)))
     return { rates: unavailableRates(), source: 'unavailable', updatedAt: null, provider: '', expiresAt: 0 }
   if (codes.length === 1 && codes[0] === 'CNY')
-    return { rates: unavailableRates(), source: 'cache', updatedAt: null, provider: 'CNY 本币（无需换算）', expiresAt: now + DAY }
+    return { rates: unavailableRates(), source: 'cache', updatedAt: null, provider: tl('CNY 本币（无需换算）', 'CNY base currency (no conversion needed)'), expiresAt: now + DAY }
   const quote = cached()
   const result = (item: Quote, source: ExchangeRateSource): RateResult => ({ rates: item.rates, source, updatedAt: item.updatedAt, provider: item.provider, expiresAt: item.expiresAt })
   if (quote && quote.fetchedAt <= now && quote.updatedAt <= now + 300000 && quote.expiresAt > now && quote.expiresAt <= quote.fetchedAt + DAY && covers(quote.rates, codes))

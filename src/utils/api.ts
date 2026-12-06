@@ -1,4 +1,5 @@
 import { NETWORK_CONFIG } from '@/constants/network'
+import { tl } from '@/utils/i18n'
 
 /**
  * Komari API 客户端 SDK
@@ -423,7 +424,7 @@ export class KomariApi {
 
   async updateThemeSettings(short: string, data: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
     if (short !== 'Atlas')
-      throw new Error('集中管理只允许写入 Atlas 主题')
+      throw new Error(tl('集中管理只允许写入 Atlas 主题', 'Centralized management only allows writing to the Atlas theme'))
     await this.post<void>(`/admin/theme/settings?theme=${encodeURIComponent(short)}`, data, signal, true)
   }
 

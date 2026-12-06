@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { HTMLAttributes } from 'vue'
 import { cn } from '@/lib/utils'
+import { tl } from '@/utils/i18n'
 
 interface Props {
   description?: string
@@ -33,7 +34,7 @@ const props = defineProps<Props>()
       <path d="M3 14h18M8 18h.01M12 18h.01M16 18h.01" />
     </svg>
     <slot>
-      <span class="text-sm">{{ description ?? '暂无数据' }}</span>
+      <span class="text-sm">{{ description ?? tl('暂无数据', 'No data') }}</span>
     </slot>
     <slot name="extra" />
   </div>

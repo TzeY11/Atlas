@@ -1,11 +1,26 @@
-import { shallowRef } from 'vue'
+import { computed, shallowRef } from 'vue'
 import { getAuthSession } from '@/services/auth.service'
 import { requestManager } from '@/services/request.service'
+import { tl } from '@/utils/i18n'
 import { parseProbeSnapshot } from '@/utils/routeProbeSnapshot'
 
+type ProbeConnectionState = 'disconnected' | 'connected' | 'stopped' | 'unavailable'
+
 const KEY = 'return-route:companion:snapshot'
+const probeConnectionState = shallowRef<ProbeConnectionState>('disconnected')
 export const probeSnapshot = shallowRef<ReturnType<typeof parseProbeSnapshot>>({ nodes: {} })
-export const probeConnection = shallowRef('未连接')
+export const probeConnection = computed(() => {
+  switch (probeConnectionState.value) {
+    case 'connected':
+      return tl('已连接（管理员）', 'Connected (Admin)')
+    case 'stopped':
+      return tl('已停止', 'Stopped')
+    case 'unavailable':
+      return tl('伴生插件不可用或鉴权失败', 'Companion plugin unavailable or unauthorized')
+    default:
+      return tl('未连接', 'Disconnected')
+  }
+})
 export const publicProbeSnapshot = shallowRef<ReturnType<typeof parseProbeSnapshot>>({ nodes: {} })
 let publicReferences = 0
 let publicTimer: ReturnType<typeof setInterval> | undefined
@@ -61,21 +76,21 @@ async function refresh() {
         signal,
       })
       if (!response.ok)
-        throw new Error(response.status === 403 ? '需要管理员登录' : '伴生插件不可用')
+        throw new Error(response.status === 403 ? tl('需要管理员登录', 'Admin login required') : tl('伴生插件不可用', 'Companion plugin unavailable'))
       const body = await response.text()
       if (body.length > 4194304)
-        throw new Error('伴生结果超过限制')
+        throw new Error(tl('伴生结果超过限制', 'Companion response exceeds size limit'))
       return parseProbeSnapshot(JSON.parse(body))
     }, { retryAttempts: 0, timeout: 10000 })
     if (references && getAuthSession().authenticated) {
       probeSnapshot.value = snapshot
-      probeConnection.value = '已连接（管理员）'
+      probeConnectionState.value = 'connected'
     }
   }
   catch (error) {
     if (references) {
       probeSnapshot.value = { nodes: {} }
-      probeConnection.value = error instanceof Error && error.name === 'AbortError' ? '已停止' : '伴生插件不可用或鉴权失败'
+      probeConnectionState.value = error instanceof Error && error.name === 'AbortError' ? 'stopped' : 'unavailable'
     }
   }
 }
@@ -96,7 +111,7 @@ export function subscribeRouteProbe(): () => void {
       timer = undefined
       requestManager.abort(KEY)
       probeSnapshot.value = { nodes: {} }
-      probeConnection.value = '未连接'
+      probeConnectionState.value = 'disconnected'
     }
   }
 }

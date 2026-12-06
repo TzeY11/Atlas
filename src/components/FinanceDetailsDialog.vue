@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { FINANCE_TAB_ICONS } from '@/constants/financeIcons'
 import * as financeHelper from '@/utils/financeHelper'
+import { currentLocale, getIntlLocale, tl } from '@/utils/i18n'
 import { formatPriceWithCycle, getDaysUntilExpired, getExpireStatus, isFreeNode, isFreePrice } from '@/utils/tagHelper'
 
 type FinanceTab = 'fixed' | 'metered' | 'rates'
@@ -64,24 +65,24 @@ const usageAvailable = computed(() => Boolean(
   && selectedSnapshot.value.down !== null,
 ))
 
-const sourceLabels: Record<ExchangeRateSource | 'loading', string> = {
-  'loading': '载入中',
-  'network': '今日网络汇率',
-  'cache': '今日缓存汇率',
-  'stale-cache': '历史缓存汇率',
-  'default': '旧参考汇率',
-  'unavailable': '汇率不可用',
-}
+const sourceLabels = computed<Record<ExchangeRateSource | 'loading', string>>(() => ({
+  'loading': tl('载入中', 'Loading'),
+  'network': tl('今日网络汇率', 'Live rates'),
+  'cache': tl('今日缓存汇率', 'Cached rates (today)'),
+  'stale-cache': tl('历史缓存汇率', 'Cached rates (stale)'),
+  'default': tl('旧参考汇率', 'Fallback rates'),
+  'unavailable': tl('汇率不可用', 'Rates unavailable'),
+}))
 
-const trafficModeLabels: Record<MeteredTrafficMode, string> = {
-  sum: '上行 + 下行',
-  max: '取较大值',
-  up: '仅上行',
-  down: '仅下行',
-}
+const trafficModeLabels = computed<Record<MeteredTrafficMode, string>>(() => ({
+  sum: tl('上行 + 下行', 'Upload + Download'),
+  max: tl('取较大值', 'Max (Up / Down)'),
+  up: tl('仅上行', 'Upload only'),
+  down: tl('仅下行', 'Download only'),
+}))
 
 function formatRemainingValue(node: NodeData, amount: number): string {
-  return isFreePrice(node.price) ? '无' : financeHelper.formatNativeAmount(amount, node.currency)
+  return isFreePrice(node.price) ? tl('无', 'N/A') : financeHelper.formatNativeAmount(amount, node.currency)
 }
 
 function formatPricingAmount(amount: number): string {
@@ -95,14 +96,14 @@ const fixedRows = computed(() => visibleNodes.value.map((node) => {
   const expireStatus = getExpireStatus(node.expired_at)
   const days = getDaysUntilExpired(node.expired_at)
   const expiryLabel = expireStatus === 'unknown'
-    ? '未设置'
+    ? tl('未设置', 'Not set')
     : expireStatus === 'expired'
-      ? '已过期'
+      ? tl('已过期', 'Expired')
       : expireStatus === 'long_term'
-        ? '长期'
+        ? tl('长期', 'Long-term')
         : days === 0
-          ? '今天'
-          : `${days} 天`
+          ? tl('今天', 'Today')
+          : tl(`${days} 天`, days === 1 ? '1 day' : `${days} days`)
 
   return { node, remainingNative, monthlyNative, expiryLabel }
 }))
@@ -164,7 +165,8 @@ function handleTrafficModeChange(event: Event) {
 function handleMeteredNumberUpdate(key: 'trafficRate' | 'timeRate' | 'manualHours' | 'oneTimeFee', rawValue: string | number) {
   const value = String(rawValue).trim() === '' ? 0 : Number(rawValue)
   if (!Number.isFinite(value) || value < 0 || value > financeHelper.MAX_ESTIMATE_INPUT) {
-    window.$message?.warning(`请输入 0 到 ${financeHelper.MAX_ESTIMATE_INPUT.toLocaleString()} 之间的数字。`)
+    const maxFormatted = financeHelper.MAX_ESTIMATE_INPUT.toLocaleString(getIntlLocale())
+    window.$message?.warning(tl(`请输入 0 到 ${maxFormatted} 之间的数字。`, `Please enter a number between 0 and ${maxFormatted}.`))
     return
   }
   meteredSettings.value[key] = value
@@ -187,7 +189,7 @@ function useSnapshotUptime() {
 function clearMeteredSettings() {
   financeHelper.clearStoredMeteredEstimateSettings(selectedNodeUuid.value)
   meteredSettings.value = financeHelper.getStoredMeteredEstimateSettings(selectedNodeUuid.value)
-  window.$message?.success('已清除当前节点的本地估算参数。')
+  window.$message?.success(tl('已清除当前节点的本地估算参数。', 'Cleared local estimate settings for this node.'))
 }
 
 function persistMeteredSettings() {
@@ -195,13 +197,13 @@ function persistMeteredSettings() {
 }
 
 function formatSnapshotTime(): string {
-  return new Date(snapshotTakenAt.value).toLocaleString('zh-CN', { hour12: false })
+  return new Date(snapshotTakenAt.value).toLocaleString(getIntlLocale(), { hour12: false })
 }
 
 function formatRateUpdatedAt(): string {
   if (!props.ratesUpdatedAt)
-    return '无更新时间'
-  return new Date(props.ratesUpdatedAt).toLocaleString('zh-CN', { hour12: false })
+    return tl('无更新时间', 'No update time')
+  return new Date(props.ratesUpdatedAt).toLocaleString(getIntlLocale(), { hour12: false })
 }
 
 function formatHours(hours: number): string {
@@ -220,15 +222,15 @@ function formatTraffic(tib: number): string {
 <template>
   <AppDialog
     :open="open"
-    title="价值与费用明细"
-    description="固定账单、纯前端按量估算与汇率设置"
+    :title="tl('价值与费用明细', 'Value & Cost Details')"
+    :description="tl('固定账单、纯前端按量估算与汇率设置', 'Fixed billing, client-side metered estimates, and exchange rates')"
     @update:open="emit('update:open', $event)"
   >
     <div class="space-y-4">
       <div data-finance-summary class="grid grid-cols-3 divide-x divide-border/60 overflow-hidden rounded-xl border border-border/60 bg-muted/15 py-3 text-center">
         <div class="min-w-0 px-2">
           <div class="text-xs text-muted-foreground">
-            剩余价值
+            {{ tl('剩余价值', 'Remaining Value') }}
           </div>
           <div class="mt-1 truncate text-lg font-semibold tabular-nums">
             {{ summaryRemaining }}
@@ -236,7 +238,7 @@ function formatTraffic(tib: number): string {
         </div>
         <div class="min-w-0 px-2">
           <div class="text-xs text-muted-foreground">
-            固定月均支出
+            {{ tl('固定月均支出', 'Monthly Fixed Cost') }}
           </div>
           <div class="mt-1 truncate text-lg font-semibold tabular-nums">
             {{ summaryMonthly }}
@@ -244,10 +246,10 @@ function formatTraffic(tib: number): string {
         </div>
         <div class="min-w-0 px-2">
           <div class="text-xs text-muted-foreground">
-            当前节点估算
+            {{ tl('当前节点估算', 'Current Node Estimate') }}
           </div>
           <div class="mt-1 truncate text-lg font-semibold tabular-nums">
-            {{ selectedEstimate ? formatPricingAmount(selectedEstimate.totalCost) : '不可用' }}
+            {{ selectedEstimate ? formatPricingAmount(selectedEstimate.totalCost) : tl('不可用', 'N/A') }}
           </div>
         </div>
       </div>
@@ -256,13 +258,13 @@ function formatTraffic(tib: number): string {
         <div data-finance-toolbar class="flex flex-wrap items-center justify-between gap-2">
           <TabsList class="grid h-9 w-full min-w-0 shrink-0 grid-cols-3 items-stretch sm:w-auto">
             <TabsTrigger value="fixed" class="h-full gap-1.5 text-xs">
-              <Icon :icon="FINANCE_TAB_ICONS.fixed" data-finance-tab-icon width="14" height="14" aria-hidden="true" /><span>固定账单</span>
+              <Icon :icon="FINANCE_TAB_ICONS.fixed" data-finance-tab-icon width="14" height="14" aria-hidden="true" /><span>{{ tl('固定账单', 'Fixed Billing') }}</span>
             </TabsTrigger>
             <TabsTrigger value="metered" class="h-full gap-1.5 text-xs">
-              <Icon :icon="FINANCE_TAB_ICONS.metered" data-finance-tab-icon width="14" height="14" aria-hidden="true" /><span>按量估算</span>
+              <Icon :icon="FINANCE_TAB_ICONS.metered" data-finance-tab-icon width="14" height="14" aria-hidden="true" /><span>{{ tl('按量估算', 'Metered Estimate') }}</span>
             </TabsTrigger>
             <TabsTrigger value="rates" class="h-full gap-1.5 text-xs">
-              <Icon :icon="FINANCE_TAB_ICONS.rates" data-finance-tab-icon width="14" height="14" aria-hidden="true" /><span>汇率设置</span>
+              <Icon :icon="FINANCE_TAB_ICONS.rates" data-finance-tab-icon width="14" height="14" aria-hidden="true" /><span>{{ tl('汇率设置', 'Exchange Rates') }}</span>
             </TabsTrigger>
           </TabsList>
           <label class="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
@@ -272,7 +274,7 @@ function formatTraffic(tib: number): string {
               :checked="excludeFree"
               @change="emit('update:excludeFree', ($event.target as HTMLInputElement).checked)"
             >
-            排除免费节点
+            {{ tl('排除免费节点', 'Exclude free nodes') }}
           </label>
         </div>
 
@@ -280,15 +282,15 @@ function formatTraffic(tib: number): string {
           <div class="flex items-end justify-between gap-3">
             <div>
               <h3 class="text-sm font-semibold">
-                固定账单明细
+                {{ tl('固定账单明细', 'Fixed Billing Breakdown') }}
               </h3>
               <p class="text-xs text-muted-foreground">
-                沿用 Komari 原生价格、周期和到期时间。
+                {{ tl('沿用 Komari 原生价格、周期和到期时间。', 'Uses native Komari price, billing cycle, and expiry date.') }}
               </p>
             </div>
             <select
               :value="currency"
-              aria-label="显示币种"
+              :aria-label="tl('显示币种', 'Display currency')"
               class="h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring"
               @change="handleCurrencyChange"
             >
@@ -303,19 +305,19 @@ function formatTraffic(tib: number): string {
               <thead class="bg-muted/45 text-muted-foreground">
                 <tr>
                   <th class="px-3 py-2 font-medium">
-                    节点
+                    {{ tl('节点', 'Node') }}
                   </th>
                   <th class="px-3 py-2 font-medium">
-                    固定费用
+                    {{ tl('固定费用', 'Price') }}
                   </th>
                   <th class="px-3 py-2 font-medium">
-                    到期
+                    {{ tl('到期', 'Expiry') }}
                   </th>
                   <th class="px-3 py-2 font-medium">
-                    剩余价值
+                    {{ tl('剩余价值', 'Remaining Value') }}
                   </th>
                   <th class="px-3 py-2 text-right font-medium">
-                    月均支出
+                    {{ tl('月均支出', 'Monthly Cost') }}
                   </th>
                 </tr>
               </thead>
@@ -327,7 +329,7 @@ function formatTraffic(tib: number): string {
                     </div>
                   </td>
                   <td class="whitespace-nowrap px-3 py-2.5">
-                    {{ formatPriceWithCycle(row.node.price, row.node.billing_cycle, row.node.currency) }}
+                    {{ formatPriceWithCycle(row.node.price, row.node.billing_cycle, row.node.currency, currentLocale) }}
                   </td>
                   <td class="whitespace-nowrap px-3 py-2.5">
                     {{ row.expiryLabel }}
@@ -341,7 +343,7 @@ function formatTraffic(tib: number): string {
                 </tr>
                 <tr v-if="fixedRows.length === 0">
                   <td colspan="5" class="px-3 py-8 text-center text-muted-foreground">
-                    暂无账单节点
+                    {{ tl('暂无账单节点', 'No billable nodes') }}
                   </td>
                 </tr>
               </tbody>
@@ -351,15 +353,15 @@ function formatTraffic(tib: number): string {
 
         <TabsContent value="metered" class="space-y-3">
           <div class="rounded-md border border-sky-500/20 bg-sky-500/7 px-3 py-2 text-xs text-muted-foreground">
-            按量费用仅供估算，不代表服务商账单。
+            {{ tl('按量费用仅供估算，不代表服务商账单。', 'Metered cost is an estimate only and does not represent provider billing.') }}
           </div>
 
           <div class="flex flex-wrap items-end gap-3">
             <label class="min-w-44 flex-1 space-y-1 text-xs">
-              <span class="font-medium">估算节点</span>
+              <span class="font-medium">{{ tl('估算节点', 'Node') }}</span>
               <select
                 :value="selectedNodeUuid"
-                aria-label="估算节点"
+                :aria-label="tl('估算节点', 'Node to estimate')"
                 class="h-9 w-full rounded-md border border-input bg-background px-2 outline-none focus:ring-2 focus:ring-ring"
                 @change="handleSelectedNodeChange"
               >
@@ -367,7 +369,7 @@ function formatTraffic(tib: number): string {
               </select>
             </label>
             <label class="space-y-1 text-xs">
-              <span class="font-medium">流量口径</span>
+              <span class="font-medium">{{ tl('流量口径', 'Traffic Basis') }}</span>
               <select
                 :value="meteredSettings.trafficMode"
                 class="h-9 w-full rounded-md border border-input bg-background px-2 outline-none focus:ring-2 focus:ring-ring"
@@ -377,7 +379,7 @@ function formatTraffic(tib: number): string {
               </select>
             </label>
             <label class="space-y-1 text-xs">
-              <span class="font-medium">计价币种</span>
+              <span class="font-medium">{{ tl('计价币种', 'Pricing Currency') }}</span>
               <select
                 :value="meteredSettings.currency"
                 class="h-9 w-full rounded-md border border-input bg-background px-2 outline-none focus:ring-2 focus:ring-ring"
@@ -387,10 +389,10 @@ function formatTraffic(tib: number): string {
               </select>
             </label>
             <label class="space-y-1 text-xs">
-              <span class="font-medium">显示币种</span>
+              <span class="font-medium">{{ tl('显示币种', 'Display Currency') }}</span>
               <select
                 :value="currency"
-                aria-label="估算显示币种"
+                :aria-label="tl('估算显示币种', 'Estimate display currency')"
                 class="h-9 w-full rounded-md border border-input bg-background px-2 outline-none focus:ring-2 focus:ring-ring"
                 @change="handleCurrencyChange"
               >
@@ -401,41 +403,41 @@ function formatTraffic(tib: number): string {
 
           <div class="grid grid-cols-2 gap-3 md:grid-cols-4">
             <label class="space-y-1 text-xs">
-              <span class="font-medium">流量单价 / TiB</span>
+              <span class="font-medium">{{ tl('流量单价 / TiB', 'Traffic Rate / TiB') }}</span>
               <Input type="number" min="0" :max="financeHelper.MAX_ESTIMATE_INPUT" step="any" :model-value="meteredSettings.trafficRate" class="h-9" @update:model-value="handleMeteredNumberUpdate('trafficRate', $event)" />
             </label>
             <label class="space-y-1 text-xs">
-              <span class="font-medium">小时单价 / h</span>
+              <span class="font-medium">{{ tl('小时单价 / h', 'Hourly Rate / h') }}</span>
               <Input type="number" min="0" :max="financeHelper.MAX_ESTIMATE_INPUT" step="any" :model-value="meteredSettings.timeRate" class="h-9" @update:model-value="handleMeteredNumberUpdate('timeRate', $event)" />
             </label>
             <label class="space-y-1 text-xs">
-              <span class="font-medium">手工计费小时</span>
+              <span class="font-medium">{{ tl('手工计费小时', 'Manual Billable Hours') }}</span>
               <Input type="number" min="0" :max="financeHelper.MAX_ESTIMATE_INPUT" step="any" :model-value="meteredSettings.manualHours" class="h-9" @update:model-value="handleMeteredNumberUpdate('manualHours', $event)" />
             </label>
             <label class="space-y-1 text-xs">
-              <span class="font-medium">本次附加费用</span>
+              <span class="font-medium">{{ tl('本次附加费用', 'One-time Fee') }}</span>
               <Input type="number" min="0" :max="financeHelper.MAX_ESTIMATE_INPUT" step="any" :model-value="meteredSettings.oneTimeFee" class="h-9" @update:model-value="handleMeteredNumberUpdate('oneTimeFee', $event)" />
             </label>
           </div>
 
           <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span>快照：{{ formatSnapshotTime() }}</span>
-            <span v-if="selectedSnapshot?.statusUpdatedAt">· 探针上报：{{ selectedSnapshot.statusUpdatedAt }}</span>
+            <span>{{ tl('快照：', 'Snapshot: ') }}{{ formatSnapshotTime() }}</span>
+            <span v-if="selectedSnapshot?.statusUpdatedAt">· {{ tl('探针上报：', 'Agent report: ') }}{{ selectedSnapshot.statusUpdatedAt }}</span>
             <Button type="button" size="sm" variant="outline" class="ml-auto h-8 gap-1.5" :disabled="!snapshotUptimeAvailable" @click="useSnapshotUptime">
-              <Icon icon="tabler:clock-down" width="14" height="14" />带入当前 uptime
+              <Icon icon="tabler:clock-down" width="14" height="14" />{{ tl('带入当前 uptime', 'Use current uptime') }}
             </Button>
             <Button type="button" size="sm" variant="ghost" class="h-8 gap-1.5" @click="clearMeteredSettings">
-              <Icon icon="tabler:trash" width="14" height="14" />清除本地配置
+              <Icon icon="tabler:trash" width="14" height="14" />{{ tl('清除本地配置', 'Clear local config') }}
             </Button>
           </div>
 
           <div v-if="!usageAvailable" class="rounded-md border border-amber-500/25 bg-amber-500/8 px-3 py-5 text-center text-sm text-amber-700 dark:text-amber-300">
-            当前节点离线或没有可用的流量数据，无法估算。
+            {{ tl('当前节点离线或没有可用的流量数据，无法估算。', 'Node is offline or has no traffic data available for estimation.') }}
           </div>
           <div v-else-if="selectedEstimate" class="grid grid-cols-2 divide-x divide-y divide-border/60 overflow-hidden rounded-md border border-border/60 md:grid-cols-4 md:divide-y-0">
             <div class="p-3">
               <div class="text-xs text-muted-foreground">
-                计费流量
+                {{ tl('计费流量', 'Billable Traffic') }}
               </div>
               <div class="mt-1 font-semibold tabular-nums">
                 {{ formatTraffic(selectedEstimate.trafficTiB) }}
@@ -446,7 +448,7 @@ function formatTraffic(tib: number): string {
             </div>
             <div class="p-3">
               <div class="text-xs text-muted-foreground">
-                流量费用
+                {{ tl('流量费用', 'Traffic Cost') }}
               </div>
               <div class="mt-1 font-semibold tabular-nums">
                 {{ formatPricingAmount(selectedEstimate.trafficCost) }}
@@ -454,24 +456,24 @@ function formatTraffic(tib: number): string {
             </div>
             <div class="p-3">
               <div class="text-xs text-muted-foreground">
-                时间 / 附加
+                {{ tl('时间 / 附加', 'Time / One-time') }}
               </div>
               <div class="mt-1 font-semibold tabular-nums">
                 {{ formatPricingAmount(selectedEstimate.timeCost) }} / {{ formatPricingAmount(selectedEstimate.oneTimeCost) }}
               </div>
               <div class="mt-1 text-[11px] text-muted-foreground">
-                手工 {{ formatHours(selectedEstimate.runtimeHours) }}
+                {{ tl('手工', 'Manual') }} {{ formatHours(selectedEstimate.runtimeHours) }}
               </div>
             </div>
             <div class="p-3">
               <div class="text-xs text-muted-foreground">
-                显示金额
+                {{ tl('显示金额', 'Estimated Total') }}
               </div>
               <div class="mt-1 text-lg font-semibold tabular-nums">
-                {{ selectedEstimate ? formatPricingAmount(selectedEstimate.totalCost) : '不可用' }}
+                {{ selectedEstimate ? formatPricingAmount(selectedEstimate.totalCost) : tl('不可用', 'N/A') }}
               </div>
               <div class="mt-1 text-[11px] text-muted-foreground">
-                源币种小计 {{ formatPricingAmount(selectedEstimate.totalCost) }}
+                {{ tl('源币种小计', 'Source subtotal') }} {{ formatPricingAmount(selectedEstimate.totalCost) }}
               </div>
             </div>
           </div>
@@ -481,15 +483,15 @@ function formatTraffic(tib: number): string {
           <div class="flex flex-wrap items-center gap-2">
             <div class="mr-auto">
               <h3 class="text-sm font-semibold">
-                汇率
+                {{ tl('汇率', 'Exchange Rates') }}
               </h3>
               <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer" class="text-xs text-muted-foreground">
-                {{ sourceLabels[source] }} · {{ rateProvider }} · {{ formatRateUpdatedAt() }} · 1 CNY 对应数值 · Rates By Exchange Rate API
+                {{ sourceLabels[source] }} · {{ rateProvider }} · {{ formatRateUpdatedAt() }} · {{ tl('1 CNY 对应数值', 'Value per 1 CNY') }} · Rates By Exchange Rate API
               </a>
             </div>
             <select
               :value="currency"
-              aria-label="显示币种"
+              :aria-label="tl('显示币种', 'Display currency')"
               class="h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring"
               @change="handleCurrencyChange"
             >
@@ -498,7 +500,7 @@ function formatTraffic(tib: number): string {
               </option>
             </select>
             <Button type="button" size="sm" variant="outline" class="h-8 gap-1.5" @click="emit('resetRates')">
-              <Icon icon="tabler:refresh" width="14" height="14" />恢复今日汇率
+              <Icon icon="tabler:refresh" width="14" height="14" />{{ tl('恢复今日汇率', "Reset to today's rates") }}
             </Button>
           </div>
 

@@ -1,5 +1,6 @@
 import type { ReturnCarrier } from '@/utils/returnRouteClassification'
 import type { NodeReturnRoutes } from '@/utils/returnRoutes'
+import { tl } from '@/utils/i18n'
 import { RETURN_CARRIERS } from '@/utils/returnRouteClassification'
 import { parseReturnRouteConfig, serializeReturnRoutes } from '@/utils/returnRoutes'
 
@@ -7,10 +8,10 @@ const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 // Theme-only edit. Never touches Plugin configuration, dispatch or permissions.
 export function manualRouteConfig(raw: unknown, uuid: string, values: Record<ReturnCarrier, string>, at = new Date().toISOString()): string {
   if (!UUID.test(uuid))
-    throw new Error('请选择有效节点 UUID；未写入')
+    throw new Error(tl('请选择有效节点 UUID；未写入', 'Please select a valid node UUID; nothing written'))
   const parsed = parseReturnRouteConfig(raw)
   if (parsed.error)
-    throw new Error('原有线路 JSON 无效；未覆盖，请先在高级选项修复')
+    throw new Error(tl('原有线路 JSON 无效；未覆盖，请先在高级选项修复', 'Existing route JSON is invalid; nothing overwritten, please fix it in Advanced Settings first'))
   // Validate with the shared parser, but do not use its normalized projection as
   // the storage document: it deliberately strips unrecognized extension fields.
   const original = raw == null || raw === '' ? {} : typeof raw === 'string' ? JSON.parse(raw) : JSON.parse(JSON.stringify(raw))

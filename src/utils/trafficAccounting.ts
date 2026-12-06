@@ -1,4 +1,5 @@
 import type { TrafficCycleSnapshot } from '@/utils/trafficCycle'
+import { tl } from '@/utils/i18n'
 import { trafficByMode } from '@/utils/trafficCycle'
 
 interface TrafficCounters {
@@ -26,6 +27,16 @@ export function trafficAccounting(node: TrafficCounters | undefined, resetDay: n
   const percentage = available && !partial && used !== null && limited ? Math.min(100, Math.max(0, used / limit * 100)) : null
   const remaining = ready && used !== null && limited ? Math.max(0, limit - used) : null
   const basis = ready ? 'billing-cycle' : partial ? 'billing-cycle-partial' : available && !configured ? 'machine-cumulative' : 'unavailable'
-  const label = configError ? '数据不足' : !node ? '读取中' : !configured ? available ? '累计流量' : '数据不足' : snapshot?.status === 'loading' || !snapshot ? '读取中' : ready ? '本周期已用' : partial ? '已记录（不完整）' : '数据不足'
+  const label = configError
+    ? tl('数据不足', 'Insufficient data')
+    : !node
+        ? tl('读取中', 'Loading')
+        : !configured
+            ? available ? tl('累计流量', 'Cumulative traffic') : tl('数据不足', 'Insufficient data')
+            : snapshot?.status === 'loading' || !snapshot
+              ? tl('读取中', 'Loading')
+              : ready
+                ? tl('本周期已用', 'Used this cycle')
+                : partial ? tl('已记录（不完整）', 'Recorded (partial)') : tl('数据不足', 'Insufficient data')
   return { configured, ready, available, basis, up: available ? up : null, down: available ? down : null, used, percentage, remaining, label }
 }

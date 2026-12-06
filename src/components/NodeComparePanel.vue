@@ -9,6 +9,7 @@ import { useNodeTraffic } from '@/composables/useNodeTraffic'
 
 import { useAppStore } from '@/stores/app'
 import { formatBytesPerSecondWithConfig, formatBytesWithConfig, formatUptimeWithFormat } from '@/utils/helper'
+import { tl } from '@/utils/i18n'
 import { getDiskPercentage, getMemoryPercentage, getTotalTraffic, hasTrafficLimit } from '@/utils/nodeMetricsHelper'
 import { isNodeMatchSearch } from '@/utils/nodeSearch'
 import { formatPriceWithCycle, isFreePrice } from '@/utils/tagHelper'
@@ -60,14 +61,14 @@ function formatSpeed(bytes: number): string {
 }
 
 function formatMachineTotal(node: NodeData): string {
-  return `${formatBytes(getTotalTraffic(node))}（↑ ${formatBytes(node.net_total_up || 0)} / ↓ ${formatBytes(node.net_total_down || 0)}）`
+  return `${formatBytes(getTotalTraffic(node))}${tl('（', ' (')}↑ ${formatBytes(node.net_total_up || 0)} / ↓ ${formatBytes(node.net_total_down || 0)}${tl('）', ')')}`
 }
 
 function formatMachineQuota(node: NodeData): string {
   const traffic = trafficByUUID.value.get(node.uuid)!
-  const scope = traffic.basis.value === 'machine-cumulative' ? '累计参考' : traffic.label.value
+  const scope = traffic.basis.value === 'machine-cumulative' ? tl('累计参考', 'Cumulative') : traffic.label.value
   const used = traffic.used.value === null ? traffic.label.value : formatBytes(traffic.used.value)
-  return `${scope} ${used} / ${hasTrafficLimit(node) ? formatBytes(node.traffic_limit) : '∞（无限）'}${traffic.remaining.value === null ? '' : ` · 剩余 ${formatBytes(traffic.remaining.value)}`}`
+  return `${scope} ${used} / ${hasTrafficLimit(node) ? formatBytes(node.traffic_limit) : tl('∞（无限）', '∞ (Unlimited)')}${traffic.remaining.value === null ? '' : ` · ${tl('剩余', 'Remaining')} ${formatBytes(traffic.remaining.value)}`}`
 }
 
 function clampPercentage(value: number): number {
@@ -76,28 +77,28 @@ function clampPercentage(value: number): number {
 
 const compareMetrics = computed<CompareMetric[]>(() => {
   const metrics: CompareMetric[] = [
-    { key: 'status', label: '状态', value: node => node.online ? '在线' : '离线' },
-    { key: 'cpuModel', label: 'CPU 型号', value: node => node.cpu_name || '-' },
-    { key: 'cpuCores', label: 'vCPU', value: node => `${node.cpu_cores || 0} 核` },
-    { key: 'cpu', label: 'CPU 使用率', value: node => `${(node.cpu || 0).toFixed(1)}%`, percentage: node => node.cpu || 0 },
-    { key: 'load', label: '系统负载', value: node => `${(node.load || 0).toFixed(2)} / ${(node.load5 || 0).toFixed(2)} / ${(node.load15 || 0).toFixed(2)}` },
-    { key: 'memory', label: '内存', value: node => `${formatBytes(node.ram || 0)} / ${formatBytes(node.mem_total || 0)}`, percentage: getMemoryPercentage },
-    { key: 'disk', label: '磁盘', value: node => `${formatBytes(node.disk || 0)} / ${formatBytes(node.disk_total || 0)}`, percentage: getDiskPercentage },
-    { key: 'network', label: '实时网络', value: node => `↑ ${formatSpeed(node.net_out || 0)}  ↓ ${formatSpeed(node.net_in || 0)}` },
-    { key: 'traffic', label: '总流量', value: formatMachineTotal },
+    { key: 'status', label: tl('状态', 'Status'), value: node => node.online ? tl('在线', 'Online') : tl('离线', 'Offline') },
+    { key: 'cpuModel', label: tl('CPU 型号', 'CPU Model'), value: node => node.cpu_name || '-' },
+    { key: 'cpuCores', label: 'vCPU', value: node => `${node.cpu_cores || 0} ${tl('核', 'Cores')}` },
+    { key: 'cpu', label: tl('CPU 使用率', 'CPU Usage'), value: node => `${(node.cpu || 0).toFixed(1)}%`, percentage: node => node.cpu || 0 },
+    { key: 'load', label: tl('系统负载', 'System Load'), value: node => `${(node.load || 0).toFixed(2)} / ${(node.load5 || 0).toFixed(2)} / ${(node.load15 || 0).toFixed(2)}` },
+    { key: 'memory', label: tl('内存', 'Memory'), value: node => `${formatBytes(node.ram || 0)} / ${formatBytes(node.mem_total || 0)}`, percentage: getMemoryPercentage },
+    { key: 'disk', label: tl('磁盘', 'Disk'), value: node => `${formatBytes(node.disk || 0)} / ${formatBytes(node.disk_total || 0)}`, percentage: getDiskPercentage },
+    { key: 'network', label: tl('实时网络', 'Live Network'), value: node => `↑ ${formatSpeed(node.net_out || 0)}  ↓ ${formatSpeed(node.net_in || 0)}` },
+    { key: 'traffic', label: tl('总流量', 'Total Traffic'), value: formatMachineTotal },
     {
       key: 'trafficQuota',
-      label: '流量配额',
+      label: tl('流量配额', 'Traffic Quota'),
       value: formatMachineQuota,
       percentage: node => trafficByUUID.value.get(node.uuid)?.percentage.value ?? null,
     },
-    { key: 'uptime', label: '运行时间', value: node => formatUptimeWithFormat(node.uptime || 0, 'day') },
+    { key: 'uptime', label: tl('运行时间', 'Uptime'), value: node => formatUptimeWithFormat(node.uptime || 0, 'day') },
   ]
 
   if (appStore.privateFeaturesAllowed || !appStore.hidePriceWhenLoggedOut) {
     metrics.push({
       key: 'price',
-      label: '价格',
+      label: tl('价格', 'Price'),
       value: node => node.price > 0 || isFreePrice(node.price)
         ? formatPriceWithCycle(node.price, node.billing_cycle, node.currency, appStore.lang)
         : '-',
@@ -116,7 +117,7 @@ function toggleNode(uuid: string): void {
     return
   }
   if (normalizedSelectedIds.value.length >= MAX_COMPARE_NODES) {
-    window.$message?.warning(`最多同时对比 ${MAX_COMPARE_NODES} 台节点。`)
+    window.$message?.warning(tl(`最多同时对比 ${MAX_COMPARE_NODES} 台节点。`, `You can compare up to ${MAX_COMPARE_NODES} nodes at once.`))
     return
   }
   selectedIds.value = [...normalizedSelectedIds.value, uuid]
@@ -138,13 +139,13 @@ watch(() => props.nodes.map(node => node.uuid), (uuids) => {
   <div class="space-y-4">
     <div class="flex flex-wrap items-center gap-2">
       <div class="relative min-w-52 flex-1 sm:max-w-80">
-        <Input v-model="searchText" placeholder="搜索节点、IP 或 CPU" class="h-8 bg-background/55 pl-8" />
+        <Input v-model="searchText" :placeholder="tl('搜索节点、IP 或 CPU', 'Search nodes, IP, or CPU')" class="h-8 bg-background/55 pl-8" />
         <Icon icon="tabler:search" width="14" height="14" class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
       </div>
-      <span class="text-xs tabular-nums text-muted-foreground">已选 {{ selectedNodes.length }} / {{ MAX_COMPARE_NODES }}</span>
+      <span class="text-xs tabular-nums text-muted-foreground">{{ tl('已选', 'Selected') }} {{ selectedNodes.length }} / {{ MAX_COMPARE_NODES }}</span>
       <Button variant="ghost" size="sm" :disabled="!selectedNodes.length" @click="clearSelection">
         <Icon icon="tabler:x" width="14" height="14" />
-        清空
+        {{ tl('清空', 'Clear') }}
       </Button>
     </div>
 
@@ -166,7 +167,7 @@ watch(() => props.nodes.map(node => node.uuid), (uuids) => {
     <div v-if="selectedNodes.length" class="overflow-x-auto rounded-md bg-background/35 p-1">
       <div class="grid min-w-max gap-px overflow-hidden rounded-sm" :style="comparisonGridStyle">
         <div class="bg-background/65 px-3 py-2 text-xs font-semibold text-muted-foreground">
-          实时快照
+          {{ tl('实时快照', 'Live Snapshot') }}
         </div>
         <div v-for="node in selectedNodes" :key="`header-${node.uuid}`" class="min-w-0 bg-background/65 px-3 py-2">
           <div class="flex items-center gap-1.5">
@@ -195,7 +196,7 @@ watch(() => props.nodes.map(node => node.uuid), (uuids) => {
     </div>
 
     <div v-else class="space-y-3 py-7 text-center text-sm text-muted-foreground">
-      <p>选择 2 至 4 台节点进行横向对比</p>
+      <p>{{ tl('选择 2 至 4 台节点进行横向对比', 'Select 2 to 4 nodes to compare side by side') }}</p>
       <div class="mx-auto flex max-w-3xl flex-wrap justify-center gap-1.5">
         <span
           v-for="metric in compareMetrics" :key="`preview-${metric.key}`"

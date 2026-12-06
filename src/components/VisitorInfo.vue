@@ -2,6 +2,7 @@
 import { Icon } from '@iconify/vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useAppStore } from '@/stores/app'
+import { getIntlLocale, tl } from '@/utils/i18n'
 
 interface VisitorData {
   ip: string
@@ -53,18 +54,18 @@ const visitorProviders: VisitorProvider[] = [
 
 const compactLocation = computed(() => {
   const parts = [visitor.value.city, visitor.value.region].filter(Boolean)
-  return parts.join(', ') || visitor.value.country || (visitorLoading.value ? '定位中' : '未知位置')
+  return parts.join(', ') || visitor.value.country || (visitorLoading.value ? tl('定位中', 'Locating...') : tl('未知位置', 'Unknown location'))
 })
 
-const displayIp = computed(() => visitor.value.ip || (visitorLoading.value ? '获取中' : '未获取到'))
-const displayCountry = computed(() => visitor.value.country || (visitorLoading.value ? '定位中' : '未知地区'))
-const displayOrg = computed(() => visitor.value.org || (visitorLoading.value ? '正在获取网络信息' : '运营商未知'))
+const displayIp = computed(() => visitor.value.ip || (visitorLoading.value ? tl('获取中', 'Loading...') : tl('未获取到', 'Unavailable')))
+const displayCountry = computed(() => visitor.value.country || (visitorLoading.value ? tl('定位中', 'Locating...') : tl('未知地区', 'Unknown region')))
+const displayOrg = computed(() => visitor.value.org || (visitorLoading.value ? tl('正在获取网络信息', 'Fetching network info...') : tl('运营商未知', 'Unknown ISP')))
 const welcomeLocation = computed(() => visitor.value.city || visitor.value.country || (visitorLoading.value ? 'your network' : 'unknown location'))
 const visitorStatusText = computed(() => {
   if (visitorLoading.value)
-    return '正在获取访客信息'
+    return tl('正在获取访客信息', 'Fetching visitor info...')
   if (visitorFailed.value)
-    return '已显示本地设备信息，公网定位暂未返回'
+    return tl('已显示本地设备信息，公网定位暂未返回', 'Showing local device info; public geolocation unavailable.')
   return `Welcome from ${welcomeLocation.value}!`
 })
 
@@ -283,14 +284,14 @@ function getOsName(): string {
 }
 
 function formatDate(): string {
-  return new Date().toLocaleDateString('zh-CN', {
+  return new Date().toLocaleDateString(getIntlLocale(), {
     year: 'numeric',
     month: 'long',
     day: 'numeric',
   })
 }
 
-const siteName = computed(() => appStore.privateFeaturesAllowed ? '尊敬的管理员' : '访客')
+const siteName = computed(() => appStore.privateFeaturesAllowed ? tl('尊敬的管理员', 'Administrator') : tl('访客', 'Visitor'))
 </script>
 
 <template>
@@ -341,7 +342,7 @@ const siteName = computed(() => appStore.privateFeaturesAllowed ? '尊敬的管�
           type="button"
           class="size-6 rounded-full flex items-center justify-center
                  hover:bg-black/8 dark:hover:bg-white/10 transition-colors"
-          aria-label="关闭访客信息"
+          :aria-label="tl('关闭访客信息', 'Close visitor info')"
           @click="dismiss"
         >
           <Icon icon="icon-park-outline:close" :width="13" :height="13" class="text-muted-foreground" />

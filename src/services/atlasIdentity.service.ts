@@ -2,6 +2,7 @@ import { requirePermission } from '@/services/auth.service'
 import { requestManager } from '@/services/request.service'
 import { getSharedApi } from '@/utils/api'
 import { atlasMigrationPlan } from '@/utils/atlasIdentity'
+import { tl } from '@/utils/i18n'
 import { getSharedRpc } from '@/utils/rpc'
 
 // Only an authenticated administrator may copy the old theme's configuration.
@@ -27,9 +28,9 @@ export async function migrateAtlasConfiguration() {
     const after = await rpc.getAtlasThemeConfigurationRows(signal)
     const target = after.rows.find(row => row[0] === 'Atlas')
     if (!target || typeof target[1] !== 'string')
-      throw new Error('Atlas 配置迁移未确认；旧配置仍保留')
+      throw new Error(tl('Atlas 配置迁移未确认；旧配置仍保留', 'Atlas configuration migration unconfirmed; legacy configuration preserved'))
     if (target[1] !== plan.legacy && atlasMigrationPlan(after))
-      throw new Error('Atlas 配置迁移未确认；未覆盖并发设置')
+      throw new Error(tl('Atlas 配置迁移未确认；未覆盖并发设置', 'Atlas configuration migration unconfirmed; concurrent settings were not overwritten'))
     return getSharedApi().getPublicSettings()
   }, { retryAttempts: 0, timeout: 30000 })
 }

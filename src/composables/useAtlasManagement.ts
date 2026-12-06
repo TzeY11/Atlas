@@ -6,6 +6,7 @@ import { enableAtlasPlugin, loadAtlasManagement, saveAtlasManagement } from '@/s
 import { useAppStore } from '@/stores/app'
 import { useNodesStore } from '@/stores/nodes'
 import { helperPresence, nodeBootstrapCommand } from '@/utils/atlasManagement'
+import { tl } from '@/utils/i18n'
 
 export function useAtlasManagement(active: MaybeRefOrGetter<boolean> = true) {
   const app = useAppStore()
@@ -70,7 +71,7 @@ export function useAtlasManagement(active: MaybeRefOrGetter<boolean> = true) {
     }
     catch {
       state.value = null
-      error.value = '无法读取集中管理；请确认管理员登录、Komari 1.6.0 和插件安装状态。'
+      error.value = tl('无法读取集中管理；请确认管理员登录、Komari 1.6.0 和插件安装状态。', 'Unable to load centralized management. Please verify admin login, Komari 1.6.0, and plugin installation.')
     }
     finally {
       busy.value = false
@@ -84,10 +85,10 @@ export function useAtlasManagement(active: MaybeRefOrGetter<boolean> = true) {
     notice.value = ''
     try {
       adopt(await saveAtlasManagement(state.value, draft.value))
-      notice.value = '已保存并读取确认；其他节点策略及原有主题设置保留。'
+      notice.value = tl('已保存并读取确认；其他节点策略及原有主题设置保留。', 'Saved and verified. Other node policies and existing theme settings were preserved.')
     }
     catch (cause) {
-      error.value = cause instanceof Error ? cause.message : '保存失败，请刷新核对'
+      error.value = cause instanceof Error ? cause.message : tl('保存失败，请刷新核对', 'Save failed. Please refresh and verify.')
     }
     finally {
       busy.value = false
@@ -100,10 +101,10 @@ export function useAtlasManagement(active: MaybeRefOrGetter<boolean> = true) {
     error.value = ''
     try {
       adopt(await enableAtlasPlugin())
-      notice.value = '插件服务已启用；采集仍遵循现有全局/节点开关。'
+      notice.value = tl('插件服务已启用；采集仍遵循现有全局/节点开关。', 'Plugin service enabled. Collection still follows existing global and node switches.')
     }
     catch {
-      error.value = '插件未能启用，请查看官方后台；没有绕过权限审批。'
+      error.value = tl('插件未能启用，请查看官方后台；没有绕过权限审批。', 'Failed to enable plugin. Please check the official admin panel; permission approval was not bypassed.')
     }
     finally {
       busy.value = false
@@ -141,6 +142,6 @@ export function useAtlasManagement(active: MaybeRefOrGetter<boolean> = true) {
   const selectedProbe = computed(() => state.value?.snapshot.nodes[selected.value])
   const presence = computed(() => helperPresence(selectedProbe.value, now.value))
   const command = computed(() => nodeBootstrapCommand(window.location.origin, selected.value, state.value?.policy?.nodes[selected.value]?.collector))
-  const lastResult = computed(() => selectedProbe.value?.quality?.collectedAt ?? Object.values(selectedProbe.value?.auto ?? {}).map(v => v.collectedAt).sort().at(-1) ?? '尚无回报')
+  const lastResult = computed(() => selectedProbe.value?.quality?.collectedAt ?? Object.values(selectedProbe.value?.auto ?? {}).map(v => v.collectedAt).sort().at(-1) ?? tl('尚无回报', 'No reports yet'))
   return { state, selected, draft, busy, dirty, confirmed, error, notice, choices, selectedProbe, presence, command, lastResult, refresh, save, enable }
 }

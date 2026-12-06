@@ -2,6 +2,7 @@ import type { CdnTraceEvidence } from '@/utils/cdnRouteEvidence'
 import type { ReturnCarrier, ReturnHop, ReturnTarget } from '@/utils/returnRouteClassification'
 import type { AsnLookup, ProbeProtocol } from '@/utils/routeProbeEvidence'
 import { parseCdnTrace } from '@/utils/cdnRouteEvidence'
+import { tl } from '@/utils/i18n'
 import { classifyReturnRoute, RETURN_CARRIERS, RETURN_TARGETS } from '@/utils/returnRouteClassification'
 import { evidenceKeys, parseAsnLookup, parseHopEvidence } from '@/utils/routeProbeEvidence'
 
@@ -37,48 +38,64 @@ export interface ReturnRouteDisplay {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/
 const MAX_CONFIG_CHARS = 262144
-const PROBE_ERRORS: Record<string, string> = { 'timeout': '探测超时', 'permission-denied': '权限不足', 'no-traceroute': '未安装 traceroute', 'probe-failed': '探测失败', 'output-limit': '输出超限' }
+const PROBE_ERROR_KEYS = ['timeout', 'permission-denied', 'no-traceroute', 'probe-failed', 'output-limit'] as const
+function probeErrorLabel(status: string): string | undefined {
+  switch (status) {
+    case 'timeout':
+      return tl('探测超时', 'Probe timeout')
+    case 'permission-denied':
+      return tl('权限不足', 'Permission denied')
+    case 'no-traceroute':
+      return tl('未安装 traceroute', 'traceroute not installed')
+    case 'probe-failed':
+      return tl('探测失败', 'Probe failed')
+    case 'output-limit':
+      return tl('输出超限', 'Output limit exceeded')
+    default:
+      return undefined
+  }
+}
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw new Error('需要 JSON 对象')
+    throw new Error(tl('需要 JSON 对象', 'JSON object required'))
   return value as Record<string, unknown>
 }
 function timestamp(value: unknown): string {
   if (typeof value !== 'string' || !UTC_TIMESTAMP.test(value) || !Number.isFinite(Date.parse(value)))
-    throw new Error('时间必须为 UTC ISO 字符串（以 Z 结尾）')
+    throw new Error(tl('时间必须为 UTC ISO 字符串（以 Z 结尾）', 'Timestamp must be a UTC ISO string ending with Z'))
   const normalized = new Date(value).toISOString()
   if (normalized.slice(0, 19) !== value.slice(0, 19))
-    throw new Error('采集/更新时间不是有效日期')
+    throw new Error(tl('采集/更新时间不是有效日期', 'Collection/update timestamp is not a valid date'))
   return normalized
 }
 function manual(value: unknown, legacy: boolean): ManualReturnRoute {
   const data = legacy && typeof value === 'string' ? { label: value, updatedAt: null } : object(value)
   const label = typeof data.label === 'string' ? data.label.trim() : ''
   if (!label || label.length > 80 || Array.from(label).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127))
-    throw new Error('手动线路名需要 1–80 个非控制字符')
+    throw new Error(tl('手动线路名需要 1–80 个非控制字符', 'Manual route label must be 1–80 non-control characters'))
   return { label, updatedAt: data.updatedAt == null ? null : timestamp(data.updatedAt) }
 }
 function automatic(value: unknown, carrier: ReturnCarrier): AutoReturnRoute {
   const data = object(value)
   const target = data.target as ReturnTarget
-  if (data.status !== undefined && !['ok', 'unknown', ...Object.keys(PROBE_ERRORS)].includes(String(data.status)))
-    throw new Error('无效采集状态')
+  if (data.status !== undefined && !['ok', 'unknown', ...PROBE_ERROR_KEYS].includes(String(data.status)))
+    throw new Error(tl('无效采集状态', 'Invalid collection status'))
   if (data.source !== undefined && data.source !== 'helper' && data.source !== 'fixture' && data.source !== 'replay')
-    throw new Error('无效采集来源')
+    throw new Error(tl('无效采集来源', 'Invalid collection source'))
   if (data.direction !== 'node-to-cn' || typeof target !== 'string' || !Object.hasOwn(RETURN_TARGETS, target) || RETURN_TARGETS[target].carrier !== carrier)
-    throw new Error('自动结果必须是本节点向国内对应三网白名单目标的回程')
+    throw new Error(tl('自动结果必须是本节点向国内对应三网白名单目标的回程', 'Automatic results must be return routes from this node to the matching allowlisted carrier target'))
   if (typeof data.reachedTarget !== 'boolean' || !Array.isArray(data.hops) || data.hops.length > 30)
-    throw new Error('自动结果需要 reachedTarget 和最多 30 个逐跳记录')
+    throw new Error(tl('自动结果需要 reachedTarget 和最多 30 个逐跳记录', 'Automatic results require reachedTarget and at most 30 hops'))
   const seen = new Set<number>()
   const hops = data.hops.map((value): ReturnHop => {
     const hop = object(value)
     const ttl = hop.ttl
     if (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < 1 || ttl > 30 || seen.has(ttl) || !Array.isArray(hop.asns) || hop.asns.length > 4)
-      throw new Error('跳数必须唯一且在 1–30 之间，每跳最多 4 个 ASN')
+      throw new Error(tl('跳数必须唯一且在 1–30 之间，每跳最多 4 个 ASN', 'Hop TTL must be unique between 1 and 30, with at most 4 ASNs per hop'))
     seen.add(ttl)
     const asns = hop.asns.map((asn) => {
       if (typeof asn !== 'number' || !Number.isInteger(asn) || asn < 1 || asn > 4294967295)
-        throw new Error('ASN 必须为有效正整数，不接受命令或 URL')
+        throw new Error(tl('ASN 必须为有效正整数，不接受命令或 URL', 'ASN must be a valid positive integer; commands or URLs are rejected'))
       return asn
     })
     return parseHopEvidence(hop, { ttl, asns: [...new Set(asns)] })
@@ -86,20 +103,20 @@ function automatic(value: unknown, carrier: ReturnCarrier): AutoReturnRoute {
   let metadata = {}
   const cdn = target.startsWith('hubei-cdn-') ? parseCdnTrace(data.cdn, carrier) : undefined
   if (!cdn && data.cdn !== undefined)
-    throw new Error('固定目标不能附带 CDN 覆写')
+    throw new Error(tl('固定目标不能附带 CDN 覆写', 'Fixed targets cannot include CDN overrides'))
   if (cdn && (Date.parse(cdn.resolvedAt) > Date.parse(String(data.collectedAt)) || Date.parse(String(data.collectedAt)) - Date.parse(cdn.resolvedAt) > 300000))
-    throw new Error('DNS 解析快照不在采集时间内')
+    throw new Error(tl('DNS 解析快照不在采集时间内', 'DNS resolution snapshot is outside collection window'))
   if (data.protocol !== undefined || data.family !== undefined || data.asnLookup !== undefined) {
     evidenceKeys(data, ['protocol', 'family', 'asnLookup', 'status', 'source', 'direction', 'target', 'collectedAt', 'reachedTarget', 'hops', 'cdn'])
     if ((data.protocol !== 'tcp' && data.protocol !== 'udp') || data.family !== 4 || !hops.every(h => h.ttl <= 20 && h.ips !== undefined && h.asnSource !== undefined))
-      throw new Error('仅支持显式 IPv4 TCP/UDP 证据')
+      throw new Error(tl('仅支持显式 IPv4 TCP/UDP 证据', 'Only explicit IPv4 TCP/UDP evidence is supported'))
     const asnLookup = parseAsnLookup(data.asnLookup)
     if (hops.some(h => h.asnSource === 'team-cymru') && !asnLookup.enabled)
-      throw new Error('Cymru 来源需要外部查询启用记录')
+      throw new Error(tl('Cymru 来源需要外部查询启用记录', 'Cymru source requires external lookup to be enabled'))
     if (data.reachedTarget && !hops.some(h => h.ips?.includes(cdn?.selectedIPv4 ?? RETURN_TARGETS[target].address)))
-      throw new Error('目标到达状态缺少响应证据')
+      throw new Error(tl('目标到达状态缺少响应证据', 'Target reached state is missing response evidence'))
     if (data.status === 'ok' && (!data.reachedTarget || !hops.some(h => h.asns.length)))
-      throw new Error('成功状态缺少目标或 ASN 证据')
+      throw new Error(tl('成功状态缺少目标或 ASN 证据', 'Success state is missing target or ASN evidence'))
     metadata = { protocol: data.protocol, family: 4, asnLookup, ...(cdn ? { cdn } : {}) }
   }
   return { direction: 'node-to-cn', target, collectedAt: timestamp(data.collectedAt), reachedTarget: data.reachedTarget, hops, ...metadata, ...(data.status ? { status: data.status as AutoReturnRoute['status'] } : {}), ...(data.source ? { source: data.source as AutoReturnRoute['source'] } : {}) }
@@ -111,23 +128,23 @@ export function parseReturnRouteConfig(raw: unknown): ReturnRouteConfig {
     return { document: empty, error: null, migrated: false }
   try {
     if (typeof raw === 'string' && raw.length > MAX_CONFIG_CHARS)
-      throw new Error('配置超过 256 Ki 字符限制')
+      throw new Error(tl('配置超过 256 Ki 字符限制', 'Configuration exceeds 256 Ki character limit'))
     const data = object(typeof raw === 'string' ? JSON.parse(raw) : raw)
     if (data.version !== 1 && data.version !== 0)
-      throw new Error('不支持的回程配置版本')
+      throw new Error(tl('不支持的回程配置版本', 'Unsupported return route configuration version'))
     const entries = Object.entries(object(data.nodes))
     if (entries.length > 2000)
-      throw new Error('回程配置最多 2000 个节点')
+      throw new Error(tl('回程配置最多 2000 个节点', 'Return route configuration supports at most 2000 nodes'))
     const nodes: ReturnRouteDocument['nodes'] = {}
     for (const [uuid, value] of entries) {
       if (!UUID.test(uuid))
-        throw new Error('节点键必须是 UUID，不能使用名称')
+        throw new Error(tl('节点键必须是 UUID，不能使用名称', 'Node keys must be UUIDs, not names'))
       const node = object(value)
       const result: NodeReturnRoutes = { manual: {}, auto: {} }
       const manualData = node.manual === undefined ? {} : object(node.manual)
       const autoData = node.auto === undefined ? {} : object(node.auto)
       if ([...Object.keys(manualData), ...Object.keys(autoData)].some(key => !RETURN_CARRIERS.includes(key as ReturnCarrier)))
-        throw new Error('运营商键只支持 telecom、unicom、mobile')
+        throw new Error(tl('运营商键只支持 telecom、unicom、mobile', 'Carrier keys only support telecom, unicom, and mobile'))
       for (const carrier of RETURN_CARRIERS) {
         if (manualData[carrier] !== undefined)
           result.manual[carrier] = manual(manualData[carrier], data.version === 0)
@@ -140,7 +157,7 @@ export function parseReturnRouteConfig(raw: unknown): ReturnRouteConfig {
   }
   catch (error) {
     // Never return partially trusted data or echo the raw setting into the UI.
-    const message = error instanceof SyntaxError ? 'JSON 格式错误' : error instanceof Error ? error.message : '无效配置'
+    const message = error instanceof SyntaxError ? tl('JSON 格式错误', 'Invalid JSON format') : error instanceof Error ? error.message : tl('无效配置', 'Invalid configuration')
     return { document: empty, error: message, migrated: false }
   }
 }
@@ -156,22 +173,23 @@ export function resolveReturnRoutes(document: ReturnRouteDocument, uuid: string,
   const node = document.nodes[uuid]
   const ttl = Math.min(168, Math.max(1, Number.isFinite(ttlHours) ? ttlHours : 24)) * 3600000
   return RETURN_CARRIERS.map((carrier) => {
-    const base: ReturnRouteDisplay = { carrier, label: '未检测', status: 'not-detected', source: null, at: null, detail: '没有启用或提供回程采集结果；不使用 Ping RTT 推断线路' }
+    const base: ReturnRouteDisplay = { carrier, label: tl('未检测', 'Not detected'), status: 'not-detected', source: null, at: null, detail: tl('没有启用或提供回程采集结果；不使用 Ping RTT 推断线路', 'Return route collection is not enabled or has no data; routes are not inferred from ping RTT') }
     const override = node?.manual[carrier]
     if (override)
-      return { ...base, label: override.label, status: 'manual', source: 'manual', at: override.updatedAt, detail: '管理员手动标注，优先于自动结果；不是自动测量认证' }
+      return { ...base, label: override.label, status: 'manual', source: 'manual', at: override.updatedAt, detail: tl('管理员手动标注，优先于自动结果；不是自动测量认证', 'Manually annotated by admin (takes priority over automatic results; not an automated measurement)') }
     const observed = autoEnabled ? node?.auto[carrier] : undefined
     if (!observed)
       return base
     const source = observed.source === 'fixture' ? 'fixture' : observed.source === 'replay' ? 'replay' : 'auto'
     const age = now - Date.parse(observed.collectedAt)
     if (!Number.isFinite(age) || age < -300000)
-      return { ...base, label: '未知', status: 'unknown', source, at: observed.collectedAt, detail: '采集时间异常；未采用此结果' }
+      return { ...base, label: tl('未知', 'Unknown'), status: 'unknown', source, at: observed.collectedAt, detail: tl('采集时间异常；未采用此结果', 'Anomalous collection timestamp; result discarded') }
     if (age >= ttl)
-      return { ...base, label: '已过期', status: 'expired', source, at: observed.collectedAt, detail: '超过 TTL，旧线路不作为当前结果' }
-    if (observed.status && PROBE_ERRORS[observed.status])
-      return { ...base, label: PROBE_ERRORS[observed.status]!, status: 'failed', source, at: observed.collectedAt, detail: '采集失败，不以历史记录或 Ping RTT 冒充当前线路' }
+      return { ...base, label: tl('已过期', 'Expired'), status: 'expired', source, at: observed.collectedAt, detail: tl('超过 TTL，旧线路不作为当前结果', 'Past TTL; stale route is not shown as current') }
+    const errorLabel = observed.status ? probeErrorLabel(observed.status) : undefined
+    if (errorLabel)
+      return { ...base, label: errorLabel, status: 'failed', source, at: observed.collectedAt, detail: tl('采集失败，不以历史记录或 Ping RTT 冒充当前线路', 'Collection failed; neither historical records nor ping RTT are substituted') }
     const classified = classifyReturnRoute(carrier, observed.hops, observed.reachedTarget)
-    return { ...base, label: classified.label, status: classified.confidence === 'uncertain' || observed.status === 'unknown' ? 'unknown' : 'fresh-auto', source, at: observed.collectedAt, detail: `${observed.target} · ${classified.evidence} · ${classified.confidence}；非运营商产品保证` }
+    return { ...base, label: classified.label, status: classified.confidence === 'uncertain' || observed.status === 'unknown' ? 'unknown' : 'fresh-auto', source, at: observed.collectedAt, detail: `${observed.target} · ${classified.evidence} · ${classified.confidence}${tl('；非运营商产品保证', '; not a carrier SLA guarantee')}` }
   })
 }

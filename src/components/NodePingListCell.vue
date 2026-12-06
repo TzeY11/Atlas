@@ -4,6 +4,7 @@ import { ref, useTemplateRef } from 'vue'
 import PingHistoryLine from '@/components/PingHistoryLine.vue'
 import { useNodePingDisplay } from '@/composables/useNodePingDisplay'
 import { useAppStore } from '@/stores/app'
+import { tl } from '@/utils/i18n'
 
 const props = defineProps<{
   uuid: string
@@ -40,12 +41,12 @@ const {
     ref="pingRoot"
     type="button"
     class="group flex w-full flex-col gap-[1px] pr-4 text-left"
-    aria-label="打开延迟和丢包监测"
+    :aria-label="tl('打开延迟和丢包监测', 'Open latency and packet loss monitor')"
     @click.stop="emit('click')"
   >
     <div class="group/panel relative items-center gap-1 opacity-80 hover:opacity-100">
       <div v-if="app.pingDisplayStyle === 'line'" class="h-1">
-        <PingHistoryLine :values="pingStats.history.value.map(p => p.latency)" label="延迟" />
+        <PingHistoryLine :values="pingStats.history.value.map(p => p.latency)" :label="tl('延迟', 'Latency')" />
       </div>
       <div
         v-else
@@ -65,7 +66,7 @@ const {
     </div>
     <div class="group/panel relative items-center gap-1 opacity-80 hover:opacity-100">
       <div v-if="app.pingDisplayStyle === 'line'" class="h-1">
-        <PingHistoryLine :values="pingStats.history.value.map(p => p.loss)" label="丢包" />
+        <PingHistoryLine :values="pingStats.history.value.map(p => p.loss)" :label="tl('丢包', 'Loss')" />
       </div>
       <div
         v-else

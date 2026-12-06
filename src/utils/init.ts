@@ -9,6 +9,7 @@ import { migrateAtlasConfiguration } from '@/services/atlasIdentity.service'
 import { useAppStore } from '@/stores/app'
 import { useNodesStore } from '@/stores/nodes'
 import { getSharedApi } from '@/utils/api'
+import { tl } from '@/utils/i18n'
 import { getSharedRpc, RpcError } from '@/utils/rpc'
 
 /** 初始化配置 */
@@ -122,7 +123,7 @@ class InitManager {
           this.appStore.publicSettings = migrated
       }
       catch {
-        window.$message?.warning('Atlas 旧配置迁移未确认，请保留旧主题并核对配置后再继续。')
+        window.$message?.warning(tl('Atlas 旧配置迁移未确认，请保留旧主题并核对配置后再继续。', 'Legacy Atlas configuration migration unconfirmed. Please keep the previous theme and verify settings before continuing.'))
       }
     }
 
@@ -340,7 +341,7 @@ class InitManager {
 
     // 首次失败时显示提示
     if (attempts === 0) {
-      window.$message?.error('WebSocket 建立失败，正在尝试重连。')
+      window.$message?.error(tl('WebSocket 建立失败，正在尝试重连。', 'WebSocket connection failed. Attempting to reconnect.'))
     }
 
     const nextAttempts = attempts + 1
@@ -380,7 +381,7 @@ class InitManager {
     client.close()
 
     // 显示提示
-    window.$message?.warning('WebSocket 无法连接，尝试回落 POST 模式。')
+    window.$message?.warning(tl('WebSocket 无法连接，尝试回落 POST 模式。', 'WebSocket unavailable. Falling back to HTTP polling mode.'))
   }
 
   /**

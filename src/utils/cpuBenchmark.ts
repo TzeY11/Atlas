@@ -1,3 +1,5 @@
+import { tl } from '@/utils/i18n'
+
 const CPU_TRADEMARK_PATTERN = /\((?:r|tm|c)\)/gi
 const CPU_WORD_PATTERN = /\bcpu\b/gi
 const CPU_CORE_SUFFIX_PATTERN = /\s+\d+-core processor\b.*$/i
@@ -26,17 +28,25 @@ export interface CpuBenchmarkRating {
   description: string
 }
 
-const CPU_TIER_DETAILS: Record<CpuBenchmarkTier, Omit<CpuBenchmarkRating, 'tier'>> = {
-  'S': { label: '顶级', description: '近代旗舰或高密度计算平台' },
-  'A': { label: '高性能', description: '近代高性能服务器或桌面平台' },
-  'B': { label: '主流', description: '仍具实用价值的主流平台' },
-  'C': { label: '较旧平台', description: '较早代际或偏低功耗平台' },
-  'D': { label: '入门/老旧', description: '入门、低功耗或老旧平台' },
-  '?': { label: '未收录', description: '型号不足以完成本地近似分级' },
+function getCpuTierDetail(tier: CpuBenchmarkTier): Omit<CpuBenchmarkRating, 'tier'> {
+  switch (tier) {
+    case 'S':
+      return { label: tl('顶级', 'Flagship'), description: tl('近代旗舰或高密度计算平台', 'Modern flagship or high-density compute platform') }
+    case 'A':
+      return { label: tl('高性能', 'High Performance'), description: tl('近代高性能服务器或桌面平台', 'Modern high-performance server or desktop platform') }
+    case 'B':
+      return { label: tl('主流', 'Mainstream'), description: tl('仍具实用价值的主流平台', 'Capable mainstream platform') }
+    case 'C':
+      return { label: tl('较旧平台', 'Older Generation'), description: tl('较早代际或偏低功耗平台', 'Earlier generation or lower-power platform') }
+    case 'D':
+      return { label: tl('入门/老旧', 'Entry / Legacy'), description: tl('入门、低功耗或老旧平台', 'Entry-level, low-power, or legacy platform') }
+    case '?':
+      return { label: tl('未收录', 'Unlisted'), description: tl('型号不足以完成本地近似分级', 'Model information insufficient for local tier estimation') }
+  }
 }
 
 function rating(tier: CpuBenchmarkTier): CpuBenchmarkRating {
-  return { tier, ...CPU_TIER_DETAILS[tier] }
+  return { tier, ...getCpuTierDetail(tier) }
 }
 
 function contextualizeRating(name: string, result: CpuBenchmarkRating): CpuBenchmarkRating {
@@ -44,21 +54,39 @@ function contextualizeRating(name: string, result: CpuBenchmarkRating): CpuBench
     return result
 
   const tierIndex = { S: 0, A: 1, B: 2, C: 3, D: 4 }[result.tier]
-  const serverLabels = ['旗舰服务器级', '高端服务器级', '中端服务器级', '入门服务器级', '老旧服务器级']
-  const consumerLabels = ['旗舰消费级', '高端消费级', '中端消费级', '入门消费级', '老旧消费级']
-  const cloudLabels = ['旗舰云计算级', '高端云计算级', '云原生 ARM 级', '入门 ARM 级', '老旧 ARM 级']
+  const serverLabels = [
+    tl('旗舰服务器级', 'Flagship Server'),
+    tl('高端服务器级', 'High-End Server'),
+    tl('中端服务器级', 'Mid-Range Server'),
+    tl('入门服务器级', 'Entry Server'),
+    tl('老旧服务器级', 'Legacy Server'),
+  ]
+  const consumerLabels = [
+    tl('旗舰消费级', 'Flagship Consumer'),
+    tl('高端消费级', 'High-End Consumer'),
+    tl('中端消费级', 'Mid-Range Consumer'),
+    tl('入门消费级', 'Entry Consumer'),
+    tl('老旧消费级', 'Legacy Consumer'),
+  ]
+  const cloudLabels = [
+    tl('旗舰云计算级', 'Flagship Cloud ARM'),
+    tl('高端云计算级', 'High-End Cloud ARM'),
+    tl('云原生 ARM 级', 'Cloud-Native ARM'),
+    tl('入门 ARM 级', 'Entry ARM'),
+    tl('老旧 ARM 级', 'Legacy ARM'),
+  ]
 
   if (VIRTUAL_CPU_PATTERN.test(name))
-    return { ...result, label: '虚拟化通用' }
+    return { ...result, label: tl('虚拟化通用', 'Generic Virtual CPU') }
   if (LOW_POWER_CPU_PATTERN.test(name))
-    return { ...result, label: '入门低功耗级' }
+    return { ...result, label: tl('入门低功耗级', 'Entry Low-Power') }
   if (SERVER_CPU_PATTERN.test(name))
     return { ...result, label: serverLabels[tierIndex] ?? result.label }
   if (CLOUD_ARM_CPU_PATTERN.test(name))
     return { ...result, label: cloudLabels[tierIndex] ?? result.label }
   if (CONSUMER_CPU_PATTERN.test(name))
     return { ...result, label: consumerLabels[tierIndex] ?? result.label }
-  return { ...result, label: '通用' }
+  return { ...result, label: tl('通用', 'General') }
 }
 
 function digitsFromModel(model: string): string {

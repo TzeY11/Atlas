@@ -1,3 +1,5 @@
+import { tl } from '@/utils/i18n'
+
 export interface ProviderInfo {
   name: string
   icon: string
@@ -19,6 +21,7 @@ export interface ProviderResolveResult {
 }
 
 interface ProviderEntry extends ProviderInfo {
+  nameEn?: string
   keywords: string[]
 }
 
@@ -50,9 +53,9 @@ const PROVIDER_DB: ProviderEntry[] = [
   { keywords: ['oracle'], name: 'Oracle Cloud', icon: 'simple-icons:oracle' },
   { keywords: ['ibm', 'softlayer'], name: 'IBM Cloud', icon: 'simple-icons:ibmcloud' },
   { keywords: ['scaleway', 'iliad', 'online sas'], name: 'Scaleway', icon: 'simple-icons:scaleway' },
-  { keywords: ['tencent', 'qcloud', '腾讯云'], name: '腾讯云', icon: 'simple-icons:tencentqq' },
-  { keywords: ['alibaba', 'aliyun', '阿里云'], name: '阿里云', icon: 'simple-icons:alibabacloud' },
-  { keywords: ['huawei', '华为云'], name: '华为云', icon: 'simple-icons:huawei' },
+  { keywords: ['tencent', 'qcloud', '腾讯云', 'tencent cloud'], name: '腾讯云', nameEn: 'Tencent Cloud', icon: 'simple-icons:tencentqq' },
+  { keywords: ['alibaba', 'aliyun', '阿里云', 'alibaba cloud'], name: '阿里云', nameEn: 'Alibaba Cloud', icon: 'simple-icons:alibabacloud' },
+  { keywords: ['huawei', '华为云', 'huawei cloud'], name: '华为云', nameEn: 'Huawei Cloud', icon: 'simple-icons:huawei' },
   { keywords: ['china mobile', 'cmi'], name: 'China Mobile (CMI)', icon: 'tabler:server' },
   { keywords: ['china unicom', 'unicom', 'cuii'], name: 'China Unicom', icon: 'tabler:server' },
   { keywords: ['china telecom', 'chinanet', 'ctg'], name: 'China Telecom', icon: 'tabler:server' },
@@ -125,12 +128,41 @@ const ASN_PROVIDER_DB: Record<string, ProviderInfo> = {
   AS212027: { name: 'YxVM', icon: 'tabler:server' },
 }
 
-const SOURCE_LABELS: Record<ProviderMatchSource, string> = {
-  'custom-alias': '自定义别名',
-  'metadata': '节点名称 / 备注 / 标签',
-  'asn': 'ASN 映射',
-  'org': 'IP 组织名',
-  'fallback-org': '原始组织名',
+function localizedProviderName(name: string): string {
+  switch (name) {
+    case '腾讯云':
+      return tl('腾讯云', 'Tencent Cloud')
+    case '阿里云':
+      return tl('阿里云', 'Alibaba Cloud')
+    case '华为云':
+      return tl('华为云', 'Huawei Cloud')
+    default:
+      return name
+  }
+}
+
+function reactiveProviderInfo(info: ProviderInfo): ProviderInfo {
+  const rawName = info.name
+  const icon = info.icon
+  return {
+    get name() {
+      return localizedProviderName(rawName)
+    },
+    icon,
+  }
+}
+
+function reactiveProviderMatch(match: ProviderMatch): ProviderMatch {
+  const rawName = match.name
+  const { icon, source, matched } = match
+  return {
+    get name() {
+      return localizedProviderName(rawName)
+    },
+    icon,
+    source,
+    matched,
+  }
 }
 
 interface NormalizedText {
@@ -192,7 +224,10 @@ function isSameProvider(a?: ProviderInfo | null, b?: ProviderInfo | null): boole
 
 function providerFromName(name: string): ProviderInfo {
   const normalizedName = normalizeText(name)
-  const matched = PROVIDER_DB.find(provider => normalizeText(provider.name).compact === normalizedName.compact)
+  const matched = PROVIDER_DB.find(provider =>
+    normalizeText(provider.name).compact === normalizedName.compact
+    || (provider.nameEn && normalizeText(provider.nameEn).compact === normalizedName.compact),
+  )
   return matched ? { name: matched.name, icon: matched.icon } : { name: name.trim(), icon: 'tabler:server' }
 }
 
@@ -254,7 +289,18 @@ export function cleanProviderOrg(org: string): string {
 }
 
 export function providerSourceLabel(source: ProviderMatchSource): string {
-  return SOURCE_LABELS[source]
+  switch (source) {
+    case 'custom-alias':
+      return tl('自定义别名', 'Custom alias')
+    case 'metadata':
+      return tl('节点名称 / 备注 / 标签', 'Node name / remark / tags')
+    case 'asn':
+      return tl('ASN 映射', 'ASN mapping')
+    case 'org':
+      return tl('IP 组织名', 'IP organization')
+    case 'fallback-org':
+      return tl('原始组织名', 'Raw organization')
+  }
 }
 
 export function resolveProviderInfo(input: ProviderResolveInput): ProviderResolveResult | null {
@@ -282,27 +328,36 @@ export function resolveProviderInfo(input: ProviderResolveInput): ProviderResolv
     return null
   }
 
-  const shouldShowNetwork = seller && network && !isSameProvider(seller, network)
-  const displayName = shouldShowNetwork ? `${seller.name} / ${network.name}` : primary.name
-  const tooltipLines: string[] = []
+  const shouldShowNetwork = Boolean(seller && network && !isSameProvider(seller, network))
+  const reactivePrimary = reactiveProviderInfo(primary)
+  const reactiveSeller = seller ? reactiveProviderMatch(seller) : undefined
+  const reactiveNetwork = network ? reactiveProviderMatch(network) : undefined
+  const cleanedOrg = input.org ? cleanProviderOrg(input.org) : ''
+  const rawAsn = input.asn ?? ''
 
-  if (seller) {
-    tooltipLines.push(`商家：${seller.name}`)
-    tooltipLines.push(`来源：${providerSourceLabel(seller.source)}${seller.matched ? `（${seller.matched}）` : ''}`)
-  }
-  if (network && (!seller || shouldShowNetwork))
-    tooltipLines.push(`网络：${network.name}`)
-  if (input.asn)
-    tooltipLines.push(`ASN：${input.asn}`)
-  if (input.org)
-    tooltipLines.push(`Org：${cleanProviderOrg(input.org)}`)
-
-  const result = {
-    primary,
-    seller: seller ?? undefined,
-    network: network ?? undefined,
-    displayName,
-    tooltipLines,
+  const result: ProviderResolveResult = {
+    primary: reactivePrimary,
+    seller: reactiveSeller,
+    network: reactiveNetwork,
+    get displayName() {
+      return shouldShowNetwork && reactiveSeller && reactiveNetwork
+        ? `${reactiveSeller.name} / ${reactiveNetwork.name}`
+        : reactivePrimary.name
+    },
+    get tooltipLines() {
+      const lines: string[] = []
+      if (reactiveSeller) {
+        lines.push(`${tl('商家：', 'Provider: ')}${reactiveSeller.name}`)
+        lines.push(`${tl('来源：', 'Source: ')}${providerSourceLabel(reactiveSeller.source)}${reactiveSeller.matched ? tl(`（${reactiveSeller.matched}）`, ` (${reactiveSeller.matched})`) : ''}`)
+      }
+      if (reactiveNetwork && (!reactiveSeller || shouldShowNetwork))
+        lines.push(`${tl('网络：', 'Network: ')}${reactiveNetwork.name}`)
+      if (rawAsn)
+        lines.push(`${tl('ASN：', 'ASN: ')}${rawAsn}`)
+      if (cleanedOrg)
+        lines.push(`${tl('Org：', 'Org: ')}${cleanedOrg}`)
+      return lines
+    },
   }
   setBoundedCacheValue(resolveCache, cacheKey, result, RESOLVE_CACHE_LIMIT)
   return result

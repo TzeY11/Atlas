@@ -8,6 +8,7 @@ import { useNodeProviderMetadata } from '@/composables/useNodeProviderMetadata'
 import { useAppStore } from '@/stores/app'
 import * as financeHelper from '@/utils/financeHelper'
 import { formatBytesWithConfig } from '@/utils/helper'
+import { getIntlLocale, tl } from '@/utils/i18n'
 import { hasFreeNodeTag } from '@/utils/tagHelper'
 
 interface NodeValueRow {
@@ -56,7 +57,7 @@ function shouldExcludeNode(node: NodeData): boolean {
 }
 
 function getProviderName(node: NodeData): string {
-  return getNodeProviderMetadata(node)?.provider?.displayName || '未知厂商'
+  return getNodeProviderMetadata(node)?.provider?.displayName || tl('未知厂商', 'Unknown Provider')
 }
 
 function getTrafficComparableBytes(node: NodeData): number {
@@ -73,9 +74,9 @@ function getEffectiveCpuCores(node: NodeData): { cores: number, label: string, l
   const logicalCores = getValidCoreCount(node.cpu_cores)
 
   if (physicalCores > 0)
-    return { cores: physicalCores, label: '物理核', logicalCores }
+    return { cores: physicalCores, label: tl('物理核', 'pCPU'), logicalCores }
 
-  return { cores: logicalCores, label: logicalCores > 0 ? '逻辑核' : '核', logicalCores }
+  return { cores: logicalCores, label: logicalCores > 0 ? tl('逻辑核', 'vCPU') : tl('核', 'Cores'), logicalCores }
 }
 
 function formatCost(value: number | null, currency: string): string {
@@ -89,9 +90,9 @@ function formatBytes(bytes: number): string {
 function formatRankValue(row: NodeValueRow, key: SortKey): string {
   switch (key) {
     case 'monthlyCostNative': return formatCost(row.monthlyCostNative, row.node.currency)
-    case 'costPerMemoryGb': return `${formatCost(row.costPerMemoryGb, row.node.currency)} / GB 内存`
-    case 'costPerTrafficGb': return `${formatCost(row.costPerTrafficGb, row.node.currency)} / GB 流量`
-    case 'costPerCore': return `${formatCost(row.costPerCore, row.node.currency)} / 核`
+    case 'costPerMemoryGb': return `${formatCost(row.costPerMemoryGb, row.node.currency)} / ${tl('GB 内存', 'GB RAM')}`
+    case 'costPerTrafficGb': return `${formatCost(row.costPerTrafficGb, row.node.currency)} / ${tl('GB 流量', 'GB Traffic')}`
+    case 'costPerCore': return `${formatCost(row.costPerCore, row.node.currency)} / ${tl('核', 'Core')}`
     case 'provider': return row.provider
     case 'name':
     default: return row.node.name
@@ -140,10 +141,11 @@ const sortedRows = computed(() => {
   const key = sortKey.value
   const dir = sortDir.value
   return [...nodeRows.value].sort((left, right) => {
+    const locale = getIntlLocale()
     if (key === 'name')
-      return dir * left.node.name.localeCompare(right.node.name, 'zh-CN')
+      return dir * left.node.name.localeCompare(right.node.name, locale)
     if (key === 'provider')
-      return dir * left.provider.localeCompare(right.provider, 'zh-CN')
+      return dir * left.provider.localeCompare(right.provider, locale)
     const currencyOrder = left.node.currency.localeCompare(right.node.currency)
     if (currencyOrder)
       return currencyOrder
@@ -179,35 +181,35 @@ function sortMark(key: SortKey): string {
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
       <CardX size="small" class="border-none bg-background/50">
         <div class="text-xs text-muted-foreground">
-          参与对比机器
+          {{ tl('参与对比机器', 'Comparable Nodes') }}
         </div>
         <div class="mt-1 text-2xl font-bold">
           {{ totalComparableNodes }}
         </div>
         <div class="mt-1 text-[11px] text-muted-foreground">
-          已排除免费 / 白嫖中节点
+          {{ tl('已排除免费 / 白嫖中节点', 'Excludes free / zero-cost nodes') }}
         </div>
       </CardX>
       <CardX size="small" class="border-none bg-background/50">
         <div class="text-xs text-muted-foreground">
-          服务商 / 网络
+          {{ tl('服务商 / 网络', 'Providers / Networks') }}
         </div>
         <div class="mt-1 text-2xl font-bold">
           {{ providerCount }}
         </div>
         <div class="mt-1 text-[11px] text-muted-foreground">
-          表格按每台机器单独排行
+          {{ tl('表格按每台机器单独排行', 'Table ranks each node individually') }}
         </div>
       </CardX>
       <CardX size="small" class="border-none bg-background/50 sm:col-span-2 lg:col-span-1">
         <div class="text-xs text-muted-foreground">
-          金额口径
+          {{ tl('金额口径', 'Currency Basis') }}
         </div>
         <div class="mt-1 text-2xl font-bold">
-          各节点本币
+          {{ tl('各节点本币', 'Native Currency') }}
         </div>
         <div class="mt-1 text-[11px] text-muted-foreground">
-          同币种内比较成本；统一换算见首页顶栏
+          {{ tl('同币种内比较成本；统一换算见首页顶栏', 'Compare within the same currency; see top bar for unified conversion') }}
         </div>
       </CardX>
     </div>
@@ -225,7 +227,7 @@ function sortMark(key: SortKey): string {
             </div>
           </div>
           <Badge v-if="row.trafficBytes <= 0" variant="outline" class="rounded-md text-[11px] text-orange-500 border-orange-500/30">
-            无流量配额
+            {{ tl('无流量配额', 'No Traffic Quota') }}
           </Badge>
         </div>
       </CardX>
@@ -235,10 +237,10 @@ function sortMark(key: SortKey): string {
       <template #header>
         <div>
           <div class="font-semibold">
-            单机性价比排行
+            {{ tl('单机性价比排行', 'Per-Node Value Ranking') }}
           </div>
           <div class="text-xs text-muted-foreground">
-            每台机器单独计算；指标越低越划算，流量只统计有明确配额的节点。
+            {{ tl('每台机器单独计算；指标越低越划算，流量只统计有明确配额的节点。', 'Calculated per node; lower cost per unit means better value. Traffic cost only includes nodes with explicit quotas.') }}
           </div>
         </div>
       </template>
@@ -246,28 +248,28 @@ function sortMark(key: SortKey): string {
         <thead class="text-xs text-muted-foreground">
           <tr class="border-b border-border/60">
             <th class="cursor-pointer px-2 py-2 font-medium" @click="setSort('name')">
-              机器{{ sortMark('name') }}
+              {{ tl('机器', 'Node') }}{{ sortMark('name') }}
             </th>
             <th class="cursor-pointer px-2 py-2 font-medium" @click="setSort('provider')">
-              服务商{{ sortMark('provider') }}
+              {{ tl('服务商', 'Provider') }}{{ sortMark('provider') }}
             </th>
             <th class="px-2 py-2 font-medium">
               CPU
             </th>
             <th class="cursor-pointer px-2 py-2 font-medium" @click="setSort('monthlyCostNative')">
-              月成本{{ sortMark('monthlyCostNative') }}
+              {{ tl('月成本', 'Monthly Cost') }}{{ sortMark('monthlyCostNative') }}
             </th>
             <th class="cursor-pointer px-2 py-2 font-medium" @click="setSort('costPerCore')">
-              每核月成本{{ sortMark('costPerCore') }}
+              {{ tl('每核月成本', 'Cost / Core') }}{{ sortMark('costPerCore') }}
             </th>
             <th class="cursor-pointer px-2 py-2 font-medium" @click="setSort('costPerMemoryGb')">
-              每 GB 内存{{ sortMark('costPerMemoryGb') }}
+              {{ tl('每 GB 内存', 'Cost / GB RAM') }}{{ sortMark('costPerMemoryGb') }}
             </th>
             <th class="cursor-pointer px-2 py-2 font-medium" @click="setSort('costPerTrafficGb')">
-              每 GB 流量{{ sortMark('costPerTrafficGb') }}
+              {{ tl('每 GB 流量', 'Cost / GB Traffic') }}{{ sortMark('costPerTrafficGb') }}
             </th>
             <th class="px-2 py-2 font-medium">
-              资源
+              {{ tl('资源', 'Resources') }}
             </th>
           </tr>
         </thead>
@@ -279,7 +281,7 @@ function sortMark(key: SortKey): string {
               </div>
               <div class="mt-1 flex flex-wrap gap-1">
                 <Badge v-if="row.trafficBytes <= 0" variant="outline" class="rounded-md text-[11px] text-orange-500 border-orange-500/30">
-                  无流量配额
+                  {{ tl('无流量配额', 'No Traffic Quota') }}
                 </Badge>
               </div>
             </td>
@@ -291,7 +293,7 @@ function sortMark(key: SortKey): string {
                 {{ row.cpuCores }} {{ row.cpuCoreLabel }}
               </div>
               <div v-if="row.logicalCpuCores > 0 && row.logicalCpuCores !== row.cpuCores" class="text-[11px]">
-                {{ row.logicalCpuCores }} 逻辑核
+                {{ row.logicalCpuCores }} {{ tl('逻辑核', 'vCPU') }}
               </div>
               <div class="max-w-[15rem] truncate" :title="row.cpuName">
                 {{ row.cpuName }}
@@ -310,14 +312,14 @@ function sortMark(key: SortKey): string {
               {{ formatCost(row.costPerTrafficGb, row.node.currency) }}
             </td>
             <td class="px-2 py-3 text-xs text-muted-foreground">
-              <div>{{ row.cpuCores }} {{ row.cpuCoreLabel }} · {{ formatBytes(row.memoryBytes) }} 内存</div>
-              <div>流量配额 {{ row.trafficBytes > 0 ? formatBytes(row.trafficBytes) : '未统计' }}</div>
+              <div>{{ row.cpuCores }} {{ row.cpuCoreLabel }} · {{ formatBytes(row.memoryBytes) }} {{ tl('内存', 'RAM') }}</div>
+              <div>{{ tl('流量配额', 'Traffic Quota') }} {{ row.trafficBytes > 0 ? formatBytes(row.trafficBytes) : tl('未统计', 'N/A') }}</div>
             </td>
           </tr>
         </tbody>
       </table>
       <div v-if="sortedRows.length === 0" class="py-10 text-center text-sm text-muted-foreground">
-        暂无可对比的付费节点。
+        {{ tl('暂无可对比的付费节点。', 'No paid nodes available for comparison.') }}
       </div>
     </CardX>
   </div>

@@ -1,4 +1,5 @@
 import type { NodeData } from '@/stores/nodes'
+import { getIntlLocale, tl } from '@/utils/i18n'
 import { isFreeNode } from '@/utils/tagHelper'
 
 export type CurrencyCode = 'CNY' | 'USD' | 'HKD' | 'EUR' | 'GBP' | 'JPY' | 'RUB' | 'CHF' | 'INR' | 'VND' | 'THB' | 'CAD' | 'SGD'
@@ -372,9 +373,9 @@ export function formatFinanceAmount<T extends string>(amount: number, currency: 
   value: string
 } {
   if (!Number.isFinite(amount))
-    return { currency, symbol: '', value: '汇率不可用' }
+    return { currency, symbol: '', value: tl('汇率不可用', 'Rate unavailable') }
   const safeAmount = amount
-  const value = new Intl.NumberFormat('zh-CN', {
+  const value = new Intl.NumberFormat(getIntlLocale(), {
     maximumFractionDigits: 2,
     minimumFractionDigits: Math.abs(safeAmount) < 100000 ? 2 : 0,
     notation: Math.abs(safeAmount) >= 100000 ? 'compact' : 'standard',

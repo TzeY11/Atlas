@@ -21,6 +21,7 @@ import { formatCityNameZh } from '@/utils/cityNameHelper'
 import { getCpuBenchmarkRating, getPassMarkCpuLookupUrl } from '@/utils/cpuBenchmark'
 import * as financeHelper from '@/utils/financeHelper'
 import { formatBytesPerSecondWithConfig, formatBytesWithConfig, formatUptimeWithFormat } from '@/utils/helper'
+import { getIntlLocale, isEnglish, tl } from '@/utils/i18n'
 import { parseNodeDisplayTags } from '@/utils/nodeDisplayTags'
 
 import { getOSImage, getOSName } from '@/utils/osImageHelper'
@@ -106,6 +107,48 @@ watch(data, (node) => {
 
 const cpuBenchmarkUrl = computed(() => getPassMarkCpuLookupUrl(data.value?.cpu_name ?? ''))
 const cpuBenchmarkRating = computed(() => getCpuBenchmarkRating(data.value?.cpu_name ?? ''))
+const CPU_BENCHMARK_LABEL_EN: Record<string, string> = {
+  '顶级': 'Flagship',
+  '高性能': 'High Performance',
+  '主流': 'Mainstream',
+  '较旧平台': 'Older Gen',
+  '入门/老旧': 'Entry / Legacy',
+  '未收录': 'Unlisted',
+  '旗舰服务器级': 'Flagship Server',
+  '高端服务器级': 'High-End Server',
+  '中端服务器级': 'Mid-Range Server',
+  '入门服务器级': 'Entry Server',
+  '老旧服务器级': 'Legacy Server',
+  '旗舰消费级': 'Flagship Consumer',
+  '高端消费级': 'High-End Consumer',
+  '中端消费级': 'Mid-Range Consumer',
+  '入门消费级': 'Entry Consumer',
+  '老旧消费级': 'Legacy Consumer',
+  '旗舰云计算级': 'Flagship Cloud',
+  '高端云计算级': 'High-End Cloud',
+  '云原生 ARM 级': 'Cloud-Native ARM',
+  '入门 ARM 级': 'Entry ARM',
+  '老旧 ARM 级': 'Legacy ARM',
+  '虚拟化通用': 'Generic vCPU',
+  '入门低功耗级': 'Entry Low-Power',
+  '通用': 'General Purpose',
+}
+const CPU_BENCHMARK_DESC_EN: Record<string, string> = {
+  '近代旗舰或高密度计算平台': 'Modern flagship or high-density compute platform',
+  '近代高性能服务器或桌面平台': 'Modern high-performance server or desktop platform',
+  '仍具实用价值的主流平台': 'Capable mainstream platform',
+  '较早代际或偏低功耗平台': 'Older generation or lower-power platform',
+  '入门、低功耗或老旧平台': 'Entry-level, low-power, or legacy platform',
+  '型号不足以完成本地近似分级': 'Insufficient model info for local tier estimate',
+}
+const cpuBenchmarkLabel = computed(() => {
+  const raw = cpuBenchmarkRating.value.label
+  return isEnglish.value ? (CPU_BENCHMARK_LABEL_EN[raw] ?? raw) : raw
+})
+const cpuBenchmarkDescription = computed(() => {
+  const raw = cpuBenchmarkRating.value.description
+  return isEnglish.value ? (CPU_BENCHMARK_DESC_EN[raw] ?? raw) : raw
+})
 const cpuBenchmarkTierPercent = computed(() => ({ 'S': 92, 'A': 76, 'B': 58, 'C': 38, 'D': 20, '?': 0 }[cpuBenchmarkRating.value.tier]))
 const cpuBenchmarkTierTextClass = computed(() => ({
   'S': 'text-yellow-500',
@@ -185,9 +228,11 @@ const formatUptime = (seconds: number) => formatUptimeWithFormat(seconds, 'minut
 const getRegionAltText = (region: string) => getRegionDisplayName(region) || getRegionCode(region)
 
 interface InfoItem {
+  key?: string
   label: string
   value: string | undefined
   icon?: string
+  isOs?: boolean
 }
 
 interface MetricCard {
@@ -250,8 +295,8 @@ const monthlyAverageCostText = computed(() => {
     return formatPrice(data.value.price, data.value.currency, appStore.lang)
   const monthlyAverageCost = calculateMonthlyAverageCost(data.value.price, data.value.billing_cycle)
   if (monthlyAverageCost === null)
-    return appStore.lang === 'zh-CN' ? '不适用' : 'N/A'
-  return `${formatNodeAmount(monthlyAverageCost, data.value.currency)} / 月`
+    return tl('不适用', 'N/A')
+  return `${formatNodeAmount(monthlyAverageCost, data.value.currency)} / ${tl('月', 'mo')}`
 })
 
 const remainingTimeText = computed(() => {
@@ -264,7 +309,7 @@ const remainingValueText = computed(() => {
   if (!data.value)
     return '-'
   if (isFreePrice(data.value.price))
-    return appStore.lang === 'zh-CN' ? '无' : 'N/A'
+    return tl('无', 'N/A')
   return financeHelper.formatNativeAmount(financeHelper.calculateRemainingValueNative(data.value), data.value.currency)
 })
 
@@ -304,9 +349,9 @@ const { used: trafficUsed, percentage: trafficUsedPercentage, remaining: traffic
 const hasTrafficLimit = computed(() => (data.value?.traffic_limit ?? 0) > 0)
 const trafficUsageText = computed(() => {
   const usedText = trafficUsed.value === null ? trafficLabel.value : formatBytes(trafficUsed.value)
-  const quota = hasTrafficLimit.value ? formatBytes(data.value?.traffic_limit ?? 0) : '∞（无限流量）'
-  const scope = trafficBasis.value === 'machine-cumulative' ? '累计参考' : trafficLabel.value
-  return `${scope} ${usedText} / ${quota}${trafficRemaining.value === null ? '' : ` · 剩余 ${formatBytes(trafficRemaining.value)}`}`
+  const quota = hasTrafficLimit.value ? formatBytes(data.value?.traffic_limit ?? 0) : tl('∞（无限流量）', '∞ (Unlimited)')
+  const scope = trafficBasis.value === 'machine-cumulative' ? tl('累计参考', 'Cumulative') : trafficLabel.value
+  return `${scope} ${usedText} / ${quota}${trafficRemaining.value === null ? '' : ` · ${tl('剩余', 'Left')} ${formatBytes(trafficRemaining.value)}`}`
 })
 
 function getDetailMetricCard(key: DetailMetricCardKey): MetricCard {
@@ -323,65 +368,66 @@ function getDetailMetricCard(key: DetailMetricCardKey): MetricCard {
   const nodeTrafficLimit = node?.traffic_limit ?? 0
   const nodeHasTrafficLimit = nodeTrafficLimit > 0
   const nodeTrafficPercentage = trafficUsedPercentage.value
+  const intlLocale = getIntlLocale()
 
   switch (key) {
     case 'nodePrice':
-      return { key, label: '节点价格', value: masked ? '***' : nodePrice.value, unit: masked ? undefined : nodePrice.unit, icon: 'tabler:cash' }
+      return { key, label: tl('节点价格', 'Price'), value: masked ? '***' : nodePrice.value, unit: masked ? undefined : nodePrice.unit, icon: 'tabler:cash' }
     case 'monthlyCost':
-      return { key, label: '月均支出', value: masked ? '***' : monthlyAverageCost.value, unit: masked ? undefined : monthlyAverageCost.unit, icon: 'tabler:receipt-2' }
+      return { key, label: tl('月均支出', 'Monthly Avg'), value: masked ? '***' : monthlyAverageCost.value, unit: masked ? undefined : monthlyAverageCost.unit, icon: 'tabler:receipt-2' }
     case 'remainingTime':
-      return { key, label: '剩余时间', value: remainingTime.value, unit: remainingTime.unit, icon: 'tabler:calendar-dollar', valueClass: remainingTimeValueClass.value }
+      return { key, label: tl('剩余时间', 'Remaining'), value: remainingTime.value, unit: remainingTime.unit, icon: 'tabler:calendar-dollar', valueClass: remainingTimeValueClass.value }
     case 'remainingValue':
-      return { key, label: '剩余价值', value: masked ? '***' : remainingValue.value, unit: masked ? undefined : remainingValue.unit, icon: 'tabler:coins' }
+      return { key, label: tl('剩余价值', 'Remaining Value'), value: masked ? '***' : remainingValue.value, unit: masked ? undefined : remainingValue.unit, icon: 'tabler:coins' }
     case 'cpuUsage':
-      return { key, label: 'CPU 使用率', value: (node?.cpu ?? 0).toFixed(1), unit: '%', icon: 'tabler:cpu' }
+      return { key, label: tl('CPU 使用率', 'CPU Usage'), value: (node?.cpu ?? 0).toFixed(1), unit: '%', icon: 'tabler:cpu' }
     case 'gpuUsage': {
       const hasGpu = Boolean(node?.gpu_name?.trim()) || (node?.gpu ?? 0) > 0
-      return { key, label: 'GPU 使用率', value: hasGpu ? (node?.gpu ?? 0).toFixed(1) : '-', unit: hasGpu ? '%' : undefined, icon: 'tabler:device-desktop-analytics', tooltip: node?.gpu_name?.trim() || undefined }
+      return { key, label: tl('GPU 使用率', 'GPU Usage'), value: hasGpu ? (node?.gpu ?? 0).toFixed(1) : '-', unit: hasGpu ? '%' : undefined, icon: 'tabler:device-desktop-analytics', tooltip: node?.gpu_name?.trim() || undefined }
     }
     case 'memoryUsage':
-      return { key, label: '内存使用率', value: memoryUsage === null ? '-' : memoryUsage.toFixed(1), unit: memoryUsage === null ? undefined : '%', icon: 'icon-park-outline:memory', tooltip: `${formatBytes(node?.ram ?? 0)} / ${formatBytes(node?.mem_total ?? 0)}` }
+      return { key, label: tl('内存使用率', 'Memory'), value: memoryUsage === null ? '-' : memoryUsage.toFixed(1), unit: memoryUsage === null ? undefined : '%', icon: 'icon-park-outline:memory', tooltip: `${formatBytes(node?.ram ?? 0)} / ${formatBytes(node?.mem_total ?? 0)}` }
     case 'swapUsage':
-      return { key, label: '交换内存', value: swapUsage === null ? '-' : swapUsage.toFixed(1), unit: swapUsage === null ? undefined : '%', icon: 'icon-park-outline:switch', tooltip: `${formatBytes(node?.swap ?? 0)} / ${formatBytes(node?.swap_total ?? 0)}` }
+      return { key, label: tl('交换内存', 'Swap'), value: swapUsage === null ? '-' : swapUsage.toFixed(1), unit: swapUsage === null ? undefined : '%', icon: 'icon-park-outline:switch', tooltip: `${formatBytes(node?.swap ?? 0)} / ${formatBytes(node?.swap_total ?? 0)}` }
     case 'diskUsage':
-      return { key, label: '硬盘使用率', value: diskUsage === null ? '-' : diskUsage.toFixed(1), unit: diskUsage === null ? undefined : '%', icon: 'tabler:server-2', tooltip: `${formatBytes(node?.disk ?? 0)} / ${formatBytes(node?.disk_total ?? 0)}` }
+      return { key, label: tl('硬盘使用率', 'Disk Usage'), value: diskUsage === null ? '-' : diskUsage.toFixed(1), unit: diskUsage === null ? undefined : '%', icon: 'tabler:server-2', tooltip: `${formatBytes(node?.disk ?? 0)} / ${formatBytes(node?.disk_total ?? 0)}` }
     case 'load':
-      return { key, label: '系统负载', value: (node?.load ?? 0).toFixed(2), unit: '1m', icon: 'tabler:chart-line', tooltip: `5m ${(node?.load5 ?? 0).toFixed(2)} / 15m ${(node?.load15 ?? 0).toFixed(2)}` }
+      return { key, label: tl('系统负载', 'Load'), value: (node?.load ?? 0).toFixed(2), unit: '1m', icon: 'tabler:chart-line', tooltip: `5m ${(node?.load5 ?? 0).toFixed(2)} / 15m ${(node?.load15 ?? 0).toFixed(2)}` }
     case 'temperature': {
       const temperature = node?.temp ?? 0
-      return { key, label: '系统温度', value: temperature > 0 ? temperature.toFixed(1) : '-', unit: temperature > 0 ? '°C' : undefined, icon: 'tabler:temperature' }
+      return { key, label: tl('系统温度', 'Temp'), value: temperature > 0 ? temperature.toFixed(1) : '-', unit: temperature > 0 ? '°C' : undefined, icon: 'tabler:temperature' }
     }
     case 'processes':
-      return { key, label: '进程数', value: Math.round(node?.process ?? 0).toLocaleString('zh-CN'), icon: 'tabler:list-numbers' }
+      return { key, label: tl('进程数', 'Processes'), value: Math.round(node?.process ?? 0).toLocaleString(intlLocale), icon: 'tabler:list-numbers' }
     case 'connections':
-      return { key, label: '连接数', value: Math.round((appStore.showTcpConnections ? node?.connections ?? 0 : 0) + (appStore.showUdpConnections ? node?.connections_udp ?? 0 : 0)).toLocaleString('zh-CN'), icon: 'tabler:plug-connected', tooltip: [appStore.showTcpConnections ? `TCP ${node?.connections ?? 0}` : '', appStore.showUdpConnections ? `UDP ${node?.connections_udp ?? 0}` : ''].filter(Boolean).join(' / ') }
+      return { key, label: tl('连接数', 'Connections'), value: Math.round((appStore.showTcpConnections ? node?.connections ?? 0 : 0) + (appStore.showUdpConnections ? node?.connections_udp ?? 0 : 0)).toLocaleString(intlLocale), icon: 'tabler:plug-connected', tooltip: [appStore.showTcpConnections ? `TCP ${node?.connections ?? 0}` : '', appStore.showUdpConnections ? `UDP ${node?.connections_udp ?? 0}` : ''].filter(Boolean).join(' / ') }
     case 'uptime':
-      return { key, label: '运行时间', value: formatUptime(node?.uptime ?? 0), icon: 'tabler:clock-up' }
+      return { key, label: tl('运行时间', 'Uptime'), value: formatUptime(node?.uptime ?? 0), icon: 'tabler:clock-up' }
     case 'uploadSpeed': {
       const speed = splitMeasurement(formatBytesPerSecond(node?.net_out ?? 0))
-      return { key, label: '实时上行', value: speed.value, unit: speed.unit, icon: 'tabler:chevrons-up' }
+      return { key, label: tl('实时上行', 'Upload'), value: speed.value, unit: speed.unit, icon: 'tabler:chevrons-up' }
     }
     case 'downloadSpeed': {
       const speed = splitMeasurement(formatBytesPerSecond(node?.net_in ?? 0))
-      return { key, label: '实时下行', value: speed.value, unit: speed.unit, icon: 'tabler:chevrons-down' }
+      return { key, label: tl('实时下行', 'Download'), value: speed.value, unit: speed.unit, icon: 'tabler:chevrons-down' }
     }
     case 'totalTraffic': {
       const traffic = splitMeasurement(formatBytes(trafficTotal.value))
       const up = formatBytes(trafficUp.value)
       const down = formatBytes(trafficDown.value)
-      return { key, label: '总流量', value: traffic.value, unit: traffic.unit, icon: 'tabler:arrows-transfer-up-down', tooltip: `↑ ${up} / ↓ ${down}` }
+      return { key, label: tl('总流量', 'Total Traffic'), value: traffic.value, unit: traffic.unit, icon: 'tabler:arrows-transfer-up-down', tooltip: `↑ ${up} / ↓ ${down}` }
     }
     case 'trafficQuota':
       return {
         key,
-        label: trafficBasis.value === 'machine-cumulative' ? '累计参考配额' : '本周期配额',
+        label: trafficBasis.value === 'machine-cumulative' ? tl('累计参考配额', 'Cumulative Quota') : tl('本周期配额', 'Cycle Quota'),
         value: trafficUsed.value === null || trafficBasis.value === 'billing-cycle-partial' ? trafficLabel.value : nodeHasTrafficLimit && nodeTrafficPercentage !== null ? nodeTrafficPercentage.toFixed(1) : '∞',
         unit: nodeHasTrafficLimit && nodeTrafficPercentage !== null ? '%' : undefined,
         icon: 'tabler:gauge',
         tooltip: `${trafficUsageText.value}`,
       }
     default:
-      return { key: 'cpuUsage', label: 'CPU 使用率', value: (node?.cpu ?? 0).toFixed(1), unit: '%', icon: 'tabler:cpu' }
+      return { key: 'cpuUsage', label: tl('CPU 使用率', 'CPU Usage'), value: (node?.cpu ?? 0).toFixed(1), unit: '%', icon: 'tabler:cpu' }
   }
 }
 
@@ -394,34 +440,34 @@ const hardwareSmallItems = computed<InfoItem[]>(() => {
 
   const ip = node?.ipv4 || node?.ipv6
   if (appStore.privateFeaturesAllowed && ip)
-    items.push({ label: 'IP', value: ip, icon: 'tabler:world' })
+    items.push({ key: 'ip', label: 'IP', value: ip, icon: 'tabler:world' })
   else
-    items.push({ label: '架构', value: node?.arch ?? '-', icon: 'icon-park-outline:application-two' })
+    items.push({ key: 'arch', label: tl('架构', 'Arch'), value: node?.arch ?? '-', icon: 'icon-park-outline:application-two' })
 
   const physicalCores = node?.cpu_physical_cores
   if (typeof physicalCores === 'number' && physicalCores > 0)
-    items.push({ label: '物理核心', value: `${physicalCores} 核`, icon: 'tabler:cpu' })
+    items.push({ key: 'cores', label: tl('物理核心', 'Physical Cores'), value: tl(`${physicalCores} 核`, `${physicalCores} ${physicalCores === 1 ? 'Core' : 'Cores'}`), icon: 'tabler:cpu' })
 
-  items.push({ label: '虚拟化', value: node?.virtualization ?? '-', icon: 'icon-park-outline:server' })
+  items.push({ key: 'virt', label: tl('虚拟化', 'Virtualization'), value: node?.virtualization ?? '-', icon: 'icon-park-outline:server' })
 
   const gpu = node?.gpu_name?.trim()
   if (gpu && gpu.toLowerCase() !== 'none')
-    items.push({ label: 'GPU', value: gpu, icon: 'icon-park-outline:video-one' })
+    items.push({ key: 'gpu', label: 'GPU', value: gpu, icon: 'icon-park-outline:video-one' })
 
   return items
 })
 
 const systemInfo = computed<InfoItem[]>(() => [
-  { label: '操作系统', value: data.value?.os ?? '-', icon: 'icon-park-outline:computer' },
-  { label: '内核版本', value: data.value?.kernel_version ?? '-', icon: 'icon-park-outline:code' },
-  { label: '运行时间', value: formatUptime(data.value?.uptime ?? 0), icon: 'icon-park-outline:timer' },
-  { label: '厂商', value: providerDisplay.value, icon: vpsProvider.value?.primary.icon ?? 'icon-park-outline:server' },
+  { key: 'os', label: tl('操作系统', 'OS'), value: data.value?.os ?? '-', icon: 'icon-park-outline:computer', isOs: true },
+  { key: 'kernel', label: tl('内核版本', 'Kernel'), value: data.value?.kernel_version ?? '-', icon: 'icon-park-outline:code' },
+  { key: 'uptime', label: tl('运行时间', 'Uptime'), value: formatUptime(data.value?.uptime ?? 0), icon: 'icon-park-outline:timer' },
+  { key: 'provider', label: tl('厂商', 'Provider'), value: providerDisplay.value, icon: vpsProvider.value?.primary.icon ?? 'icon-park-outline:server' },
 ])
 
 const storageInfo = computed<InfoItem[]>(() => [
-  { label: '内存', value: formatBytes(data.value?.mem_total ?? 0), icon: 'icon-park-outline:memory' },
-  { label: '内存交换', value: formatBytes(data.value?.swap_total ?? 0), icon: 'icon-park-outline:switch' },
-  { label: '硬盘', value: formatBytes(data.value?.disk_total ?? 0), icon: 'icon-park-outline:hard-disk' },
+  { key: 'memory', label: tl('内存', 'Memory'), value: formatBytes(data.value?.mem_total ?? 0), icon: 'icon-park-outline:memory' },
+  { key: 'swap', label: tl('内存交换', 'Swap'), value: formatBytes(data.value?.swap_total ?? 0), icon: 'icon-park-outline:switch' },
+  { key: 'disk', label: tl('硬盘', 'Disk'), value: formatBytes(data.value?.disk_total ?? 0), icon: 'icon-park-outline:hard-disk' },
 ])
 
 const trafficProgressStyle = computed(() => ({
@@ -447,10 +493,10 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
   <div class="instance-detail space-y-4">
     <div v-if="!data" class="p-4">
       <CardX>
-        <Empty description="节点不存在或已被删除">
+        <Empty :description="tl('节点不存在或已被删除', 'Node not found or deleted')">
           <template #extra>
             <Button @click="router.push('/')">
-              返回首页
+              {{ tl('返回首页', 'Back to Home') }}
             </Button>
           </template>
         </Empty>
@@ -460,7 +506,7 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
     <template v-else>
       <!-- 顶部导航 -->
       <div class="px-4 flex flex-wrap gap-2 items-center sm:gap-4">
-        <Button variant="ghost" size="icon-sm" class="bg-background/50 hover:bg-background" aria-label="返回首页" @click="router.push('/')">
+        <Button variant="ghost" size="icon-sm" class="bg-background/50 hover:bg-background" :aria-label="tl('返回首页', 'Back to Home')" @click="router.push('/')">
           <Icon icon="tabler:arrow-left" :width="16" :height="16" />
         </Button>
         <div class="min-w-0 text-lg font-bold flex gap-2 items-center">
@@ -468,7 +514,7 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
           <span class="truncate">{{ data.name }}</span>
         </div>
         <Badge :variant="data.online ? 'default' : 'destructive'" class="text-xs !rounded">
-          {{ data.online ? '在线' : '离线' }}
+          {{ data.online ? tl('在线', 'Online') : tl('离线', 'Offline') }}
         </Badge>
         <!-- 节点自定义标签 -->
         <div v-if="customTags.length" class="flex flex-wrap gap-1">
@@ -484,8 +530,8 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
             variant="ghost" size="icon-sm"
             class="size-7 rounded-sm shadow-none"
             :class="isFavoriteNode && 'text-amber-500'"
-            :aria-label="isFavoriteNode ? '取消收藏当前节点' : '收藏当前节点'"
-            :title="isFavoriteNode ? '取消收藏' : '收藏节点'"
+            :aria-label="isFavoriteNode ? tl('取消收藏当前节点', 'Remove node from favorites') : tl('收藏当前节点', 'Add node to favorites')"
+            :title="isFavoriteNode ? tl('取消收藏', 'Unfavorite') : tl('收藏节点', 'Favorite')"
             @click="toggleCurrentFavorite"
           >
             <Icon :icon="isFavoriteNode ? 'tabler:star-filled' : 'tabler:star'" :width="14" :height="14" />
@@ -493,7 +539,7 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
           <Button
             variant="ghost" size="icon-sm" class="size-7 rounded-sm shadow-none"
             :disabled="detailNodes.length < 2"
-            aria-label="上一个节点" title="上一个节点"
+            :aria-label="tl('上一个节点', 'Previous node')" :title="tl('上一个节点', 'Previous node')"
             @click="navigateDetailNode(-1)"
           >
             <Icon icon="tabler:chevron-left" :width="14" :height="14" />
@@ -501,7 +547,7 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
           <select
             :value="data.uuid"
             class="h-7 max-w-34 rounded-sm border-0 bg-transparent px-1 text-xs text-foreground outline-none sm:max-w-48"
-            aria-label="切换节点"
+            :aria-label="tl('切换节点', 'Switch node')"
             @change="selectDetailNode"
           >
             <option v-for="node in detailNodes" :key="node.uuid" :value="node.uuid">
@@ -511,7 +557,7 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
           <Button
             variant="ghost" size="icon-sm" class="size-7 rounded-sm shadow-none"
             :disabled="detailNodes.length < 2"
-            aria-label="下一个节点" title="下一个节点"
+            :aria-label="tl('下一个节点', 'Next node')" :title="tl('下一个节点', 'Next node')"
             @click="navigateDetailNode(1)"
           >
             <Icon icon="tabler:chevron-right" :width="14" :height="14" />
@@ -538,15 +584,15 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
           <TabsList class="w-max h-8 bg-background/50 backdrop-blur-xl rounded-md">
             <TabsTrigger value="overview" class="h-6.5 flex-none shrink-0 gap-1 text-xs border-none data-[state=active]:text-selection shadow-none rounded-sm">
               <Icon icon="tabler:layout-dashboard" :width="12" :height="12" />
-              概览
+              {{ tl('概览', 'Overview') }}
             </TabsTrigger>
             <TabsTrigger value="load" class="h-6.5 flex-none shrink-0 gap-1 text-xs border-none data-[state=active]:text-selection shadow-none rounded-sm">
               <Icon icon="tabler:activity" :width="12" :height="12" />
-              负载
+              {{ tl('负载', 'Load') }}
             </TabsTrigger>
             <TabsTrigger value="ping" class="h-6.5 flex-none shrink-0 gap-1 text-xs border-none data-[state=active]:text-selection shadow-none rounded-sm">
               <Icon icon="tabler:timeline" :width="12" :height="12" />
-              延迟
+              {{ tl('延迟', 'Latency') }}
             </TabsTrigger>
           </TabsList>
         </Tabs>
@@ -582,7 +628,7 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
       <!-- 硬件信息 -->
       <div v-if="!appStore.nodeDetailSectionTabsEnabled || activeDetailSection === 'overview'" class="px-4 gap-4 grid grid-cols-1 lg:grid-cols-2">
         <CardX
-          title="硬件信息" size="small" content-class="flex-1"
+          :title="tl('硬件信息', 'Hardware')" size="small" content-class="flex-1"
           class="group h-full bg-background/50 border-none hover:bg-background transition-all rounded-md"
         >
           <div class="flex flex-col gap-3 h-full">
@@ -598,10 +644,10 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
                   target="_blank"
                   rel="noopener noreferrer"
                   class="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-sm bg-slate-500/8 px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-slate-500/12 hover:text-foreground"
-                  title="在 PassMark 查看该 CPU 的公开 CPU Mark 跑分与排行"
+                  :title="tl('在 PassMark 查看该 CPU 的公开 CPU Mark 跑分与排行', 'View public PassMark CPU Mark score and ranking')"
                 >
                   <Icon icon="tabler:chart-bar" :width="13" :height="13" />
-                  <span class="hidden sm:inline">CPU Mark 排行</span>
+                  <span class="hidden sm:inline">{{ tl('CPU Mark 排行', 'CPU Mark Rank') }}</span>
                   <span class="sm:hidden">CPU Mark</span>
                   <Icon icon="tabler:external-link" :width="11" :height="11" />
                 </a>
@@ -609,7 +655,7 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
               <span class="text-xs sm:text-sm break-all">{{ data.cpu_name }} ({{ data.cpu_cores }} vCPU)</span>
               <div
                 class="mt-1 flex items-center gap-2"
-                :title="`参考公开天梯与型号代际的本地近似分级，不代表当前 ${data.cpu_cores} vCPU 的实测性能。${cpuBenchmarkRating.description}`"
+                :title="tl(`参考公开天梯与型号代际的本地近似分级，不代表当前 ${data.cpu_cores} vCPU 的实测性能。${cpuBenchmarkDescription}`, `Local approximate tier based on public benchmarks and CPU generation; does not reflect measured performance of ${data.cpu_cores} vCPU. ${cpuBenchmarkDescription}`)"
               >
                 <span class="shrink-0 text-xs font-bold" :class="cpuBenchmarkTierTextClass">{{ cpuBenchmarkRating.tier }}</span>
                 <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-500/10">
@@ -619,14 +665,14 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
                     :style="{ width: `${cpuBenchmarkTierPercent}%` }"
                   />
                 </div>
-                <span class="shrink-0 text-[11px] text-muted-foreground">{{ cpuBenchmarkRating.label }}</span>
+                <span class="shrink-0 text-[11px] text-muted-foreground">{{ cpuBenchmarkLabel }}</span>
               </div>
             </div>
 
             <!-- IP/架构 · 虚拟化 · GPU(仅在存在时)，列数随数量自适应避免留空，整体撑满高度 -->
             <div class="grid gap-3 flex-1 auto-rows-fr" :class="hardwareSmallItems.length <= 2 ? 'grid-cols-2' : 'grid-cols-3'">
               <div
-                v-for="item in hardwareSmallItems" :key="item.label"
+                v-for="item in hardwareSmallItems" :key="item.key ?? item.label"
                 class="min-w-0 flex flex-col gap-1 rounded-sm bg-slate-500/5 p-2"
               >
                 <div class="flex gap-1 items-center text-muted-foreground">
@@ -640,12 +686,12 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
         </CardX>
 
         <CardX
-          title="系统信息" size="small" content-class="flex-1"
+          :title="tl('系统信息', 'System Info')" size="small" content-class="flex-1"
           class="group h-full bg-background/50 border-none hover:bg-background transition-all rounded-md"
         >
           <div class="gap-3 grid grid-cols-1 sm:grid-cols-2 h-full sm:auto-rows-fr">
             <div
-              v-for="item in systemInfo" :key="item.label"
+              v-for="item in systemInfo" :key="item.key ?? item.label"
               class="min-w-0 flex flex-col gap-1 rounded-sm bg-slate-500/5 p-2"
             >
               <div class="flex gap-1 items-center text-muted-foreground">
@@ -653,7 +699,7 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
                 <span class="text-xs sm:text-sm">{{ item.label }}</span>
               </div>
               <div class="flex min-w-0 gap-2 items-center">
-                <img v-if="item.label === '操作系统'" :src="getOSImage(data.os)" :alt="getOSName(data.os)" class="size-5 shrink-0">
+                <img v-if="item.isOs" :src="getOSImage(data.os)" :alt="getOSName(data.os)" class="size-5 shrink-0">
                 <span class="text-xs sm:text-sm break-words">{{ item.value }}</span>
               </div>
             </div>
@@ -661,12 +707,12 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
         </CardX>
 
         <CardX
-          title="存储信息" size="small"
+          :title="tl('存储信息', 'Storage')" size="small"
           class="group h-full bg-background/50 border-none hover:bg-background transition-all rounded-md"
         >
           <div class="gap-3 grid grid-cols-3">
             <div
-              v-for="item in storageInfo" :key="item.label"
+              v-for="item in storageInfo" :key="item.key ?? item.label"
               class="min-w-0 flex flex-col gap-1 rounded-sm bg-slate-500/5 p-2"
             >
               <div class="flex gap-1 items-center text-muted-foreground">
@@ -679,7 +725,7 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
         </CardX>
 
         <CardX
-          title="网络信息" size="small"
+          :title="tl('网络信息', 'Network')" size="small"
           class="group h-full bg-background/50 border-none hover:bg-background transition-all rounded-md"
           content-class="pt-0"
         >
@@ -704,20 +750,20 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
                   </Badge>
                   <div class="flex-1" />
                   <span class="hidden sm:block text-[11px] font-medium text-foreground/70">
-                    上行 / 下行：{{ formatBytes(trafficUp) }} / {{ formatBytes(trafficDown) }}
+                    {{ tl('上行 / 下行：', 'Up / Down: ') }}{{ formatBytes(trafficUp) }} / {{ formatBytes(trafficDown) }}
                   </span>
                 </div>
                 <span class="text-xs sm:text-sm break-all" data-machine-traffic :data-traffic-basis="trafficBasis" :data-traffic-used="trafficUsed" :data-traffic-percentage="trafficUsedPercentage" :data-traffic-remaining="trafficRemaining">{{ trafficUsageText }}</span>
                 <div v-if="cycleConfigured" class="flex flex-wrap gap-x-3 text-[10px] text-muted-foreground">
-                  <span data-cycle-direction="up">周期上行 {{ cycleUp === null ? '—' : formatBytes(cycleUp) }}</span>
-                  <span data-cycle-direction="down">周期下行 {{ cycleDown === null ? '—' : formatBytes(cycleDown) }}</span>
+                  <span data-cycle-direction="up">{{ tl('周期上行', 'Cycle Up') }} {{ cycleUp === null ? '—' : formatBytes(cycleUp) }}</span>
+                  <span data-cycle-direction="down">{{ tl('周期下行', 'Cycle Down') }} {{ cycleDown === null ? '—' : formatBytes(cycleDown) }}</span>
                 </div>
                 <div class="flex flex-wrap gap-x-3 text-[10px] text-muted-foreground">
-                  <span data-machine-direction="up">累计上行 {{ formatBytes(trafficUp) }}</span>
-                  <span data-machine-direction="down">累计下行 {{ formatBytes(trafficDown) }}</span>
+                  <span data-machine-direction="up">{{ tl('累计上行', 'Total Up') }} {{ formatBytes(trafficUp) }}</span>
+                  <span data-machine-direction="down">{{ tl('累计下行', 'Total Down') }} {{ formatBytes(trafficDown) }}</span>
                 </div>
                 <span v-if="hasPeak" class="text-[10px] text-muted-foreground/80 flex items-center gap-2 leading-none">
-                  <span>近一天峰值</span>
+                  <span>{{ tl('近一天峰值', '24h Peak') }}</span>
                   <span class="text-green-600 flex items-center gap-0.5">
                     <Icon icon="tabler:chevron-up" width="10" height="10" />{{ formatBytesPerSecond(peakNetOut) }}
                   </span>
@@ -730,7 +776,7 @@ const metricCards = computed<MetricCard[]>(() => appStore.detailMetricCardOrder.
             <div class="min-w-0 flex flex-col gap-1 rounded-sm bg-slate-500/5 p-2">
               <div class="flex gap-1 items-center text-muted-foreground">
                 <Icon icon="icon-park-outline:dashboard-one" :width="14" :height="14" />
-                <span class="text-xs sm:text-sm">网络速率</span>
+                <span class="text-xs sm:text-sm">{{ tl('网络速率', 'Network Speed') }}</span>
               </div>
               <span class="text-xs sm:text-sm break-all flex flex-row flex-wrap items-center gap-1">
                 <Icon icon="tabler:chevron-up" width="12" height="12" />

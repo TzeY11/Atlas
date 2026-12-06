@@ -1,5 +1,6 @@
 import type { ReturnCarrier } from '@/utils/returnRouteClassification'
 import type { ProbeProtocol } from '@/utils/routeProbeEvidence'
+import { tl } from '@/utils/i18n'
 import { RETURN_CARRIERS } from '@/utils/returnRouteClassification'
 import { evidenceKeys, isProbeIPv4 } from '@/utils/routeProbeEvidence'
 
@@ -25,7 +26,7 @@ export function parseCdnProfiles(raw: unknown): Partial<Record<typeof CDN_ID, Cd
       const row = profile[carrier]
       evidenceKeys(row, ['hostname', 'udpPort', 'tcpPort'])
       if (row.hostname !== CDN_HOSTS[carrier] || ![row.udpPort, row.tcpPort].every(p => typeof p === 'number' && Number.isInteger(p) && [80, 443].includes(p)))
-        throw new Error('CDN 目标必须位于管理员审核目录，端口仅 80/443')
+        throw new Error(tl('CDN 目标必须位于管理员审核目录，端口仅 80/443', 'CDN targets must be in the admin-approved allowlist with port 80 or 443 only'))
     }
   }
   return value as Partial<Record<typeof CDN_ID, CdnProfile>>
@@ -35,22 +36,22 @@ export function cdnBinding(profile: CdnProfile): string {
 }
 export function parseCdnBinding(value: unknown): CdnProfile {
   if (typeof value !== 'string' || value.length > 512)
-    throw new Error('无效 CDN 绑定')
+    throw new Error(tl('无效 CDN 绑定', 'Invalid CDN binding'))
   const rows = JSON.parse(value) as unknown
   if (!Array.isArray(rows) || rows.length !== 3 || !rows.every((r, i) => Array.isArray(r) && r.length === 4 && r[0] === RETURN_CARRIERS[i]))
-    throw new Error('无效 CDN 绑定')
+    throw new Error(tl('无效 CDN 绑定', 'Invalid CDN binding'))
   const profile = Object.fromEntries(rows.map(r => [r[0], { hostname: r[1], udpPort: r[2], tcpPort: r[3] }])) as CdnProfile
   parseCdnProfiles({ [CDN_ID]: profile })
   if (cdnBinding(profile) !== value)
-    throw new Error('CDN 绑定必须规范化')
+    throw new Error(tl('CDN 绑定必须规范化', 'CDN binding must be canonicalized'))
   return profile
 }
 export function parseCdnTrace(value: unknown, carrier: ReturnCarrier): CdnTraceEvidence {
   evidenceKeys(value, ['hostname', 'addresses', 'selectedIPv4', 'resolvedAt', 'port', 'exitCode', 'executionStatus', 'rawSha256'])
   if (value.hostname !== CDN_HOSTS[carrier] || !Array.isArray(value.addresses) || value.addresses.length < 1 || value.addresses.length > 16 || new Set(value.addresses).size !== value.addresses.length || !value.addresses.every(publicCdnIPv4) || typeof value.selectedIPv4 !== 'string' || !value.addresses.includes(value.selectedIPv4) || ![80, 443].includes(Number(value.port)) || typeof value.port !== 'number' || typeof value.rawSha256 !== 'string' || !RAW_HASH.test(value.rawSha256) || !['ok', 'timeout', 'permission-denied', 'no-traceroute', 'probe-failed', 'output-limit'].includes(String(value.executionStatus)) || (value.exitCode === null ? value.executionStatus === 'ok' : typeof value.exitCode !== 'number' || !Number.isInteger(value.exitCode) || value.exitCode < -255 || value.exitCode > 255) || (value.executionStatus === 'ok' && value.exitCode !== 0))
-    throw new Error('无效 CDN DNS、端口或退出码证据')
+    throw new Error(tl('无效 CDN DNS、端口或退出码证据', 'Invalid CDN DNS, port, or exit code evidence'))
   if (typeof value.resolvedAt !== 'string' || !UTC_TIME.test(value.resolvedAt) || !Number.isFinite(Date.parse(value.resolvedAt)) || new Date(value.resolvedAt).toISOString().slice(0, 19) !== value.resolvedAt.slice(0, 19))
-    throw new Error('无效 DNS 解析时间')
+    throw new Error(tl('无效 DNS 解析时间', 'Invalid DNS resolution timestamp'))
   return value as unknown as CdnTraceEvidence
 }
 export function cdnTraceFromSnapshot(latest: Record<string, unknown>, carrier: ReturnCarrier, protocol: ProbeProtocol): CdnTraceEvidence {
@@ -64,6 +65,6 @@ export function cdnTraceFromSnapshot(latest: Record<string, unknown>, carrier: R
   const meta = captures[protocol]
   evidenceKeys(meta, ['port', 'exitCode', 'executionStatus', 'rawSha256'])
   if (meta.port !== profile[carrier][`${protocol}Port`])
-    throw new Error('CDN 端口未绑定管理员策略')
+    throw new Error(tl('CDN 端口未绑定管理员策略', 'CDN port does not match admin policy'))
   return parseCdnTrace({ ...dns, ...meta }, carrier)
 }

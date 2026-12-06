@@ -1,6 +1,12 @@
+import { tl } from '@/utils/i18n'
+
 export const DEFAULT_CARRIER_ORDER = ['unicom', 'telecom', 'mobile'] as const
 export type CarrierKey = typeof DEFAULT_CARRIER_ORDER[number]
-export const CARRIER_NAMES: Record<CarrierKey, string> = { unicom: '联通', telecom: '电信', mobile: '移动' }
+export const CARRIER_NAMES: Record<CarrierKey, string> = {
+  get unicom() { return tl('联通', 'Unicom') },
+  get telecom() { return tl('电信', 'Telecom') },
+  get mobile() { return tl('移动', 'Mobile') },
+}
 
 export function carrierOrder(value: unknown): CarrierKey[] {
   const parts = typeof value === 'string' ? value.split(',').map(s => s.trim()) : []

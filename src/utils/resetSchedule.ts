@@ -1,4 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill'
+import { tl } from '@/utils/i18n'
 
 export interface ResetSchedule {
   resetDay: number
@@ -32,10 +33,10 @@ export function validSchedule(value: unknown): value is ResetSchedule {
 /** IANA rules from runtime ICU, also supports fixed offsets such as +08:00. */
 export function schedulePeriod(schedule: ResetSchedule, now = Date.now()): { start: number, end: number } {
   if (!validSchedule(schedule) || !Number.isSafeInteger(now))
-    throw new Error('需要有效的逐节点时区、日期和时间')
+    throw new Error(tl('需要有效的逐节点时区、日期和时间', 'Valid per-node time zone, day, and time are required'))
   const local = Temporal.Instant.fromEpochMilliseconds(now).toZonedDateTimeISO(schedule.timeZone)
   if (local.year < 2000 || local.year > 9998)
-    throw new Error('不支持的计费日历年份')
+    throw new Error(tl('不支持的计费日历年份', 'Unsupported billing calendar year'))
   const month = Temporal.PlainYearMonth.from({ year: local.year, month: local.month })
   const boundary = (offset: number) => {
     const target = month.add({ months: offset })

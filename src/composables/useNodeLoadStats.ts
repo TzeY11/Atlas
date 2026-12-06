@@ -6,6 +6,7 @@ import { LOAD_CONFIG, LOAD_RECORD_MAX_COUNT } from '@/constants/load'
 import { abortLoadRecords, abortNodeLoadRecords, buildRecordsByClient, loadLoadRecords, loadNodeLoadRecords } from '@/services/history.service'
 import { analyzeDiskPrediction, buildDiskPrediction } from '@/services/prediction.service'
 import { useAppStore } from '@/stores/app'
+import { tl } from '@/utils/i18n'
 
 export { analyzeDiskPrediction, buildDiskPrediction, loadNodeLoadRecords }
 export type { DiskPredictionState, NodeDiskPrediction } from '@/services/prediction.service'
@@ -147,7 +148,7 @@ async function loadSharedLoadRecords(entry: SharedLoadRecordsEntry, hours: numbe
 
       entry.fullLoadUnavailable = true
       entry.fullLoadRetryAt = Date.now() + LOAD_RECORD_REFRESH_INTERVAL_MS
-      entry.error.value = err instanceof Error ? err.message : '获取负载历史失败'
+      entry.error.value = err instanceof Error ? err.message : tl('获取负载历史失败', 'Failed to fetch load history')
     }
     finally {
       entry.loading.value = false
@@ -351,7 +352,7 @@ export function useNodeLoadStats(
       }
       catch (err) {
         if (!cancelled)
-          error.value = err instanceof Error ? err.message : '获取负载历史失败'
+          error.value = err instanceof Error ? err.message : tl('获取负载历史失败', 'Failed to fetch load history')
       }
       finally {
         if (!cancelled)
